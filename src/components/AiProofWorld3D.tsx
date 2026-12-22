@@ -16,6 +16,7 @@ import {
   Sparkles,
   Timer,
   Trophy,
+  UserCheck,
   Volume2,
   VolumeX,
   Zap,
@@ -162,11 +163,11 @@ function createTronGridTexture(): THREE.CanvasTexture {
   c.height = 1024;
   const ctx = c.getContext("2d")!;
 
-  ctx.fillStyle = "#030712";
+  ctx.fillStyle = "#061024";
   ctx.fillRect(0, 0, 1024, 1024);
 
-  ctx.strokeStyle = "rgba(0, 240, 255, 0.14)";
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(0, 240, 255, 0.28)";
+  ctx.lineWidth = 2;
   for (let i = 0; i <= 1024; i += 32) {
     ctx.beginPath();
     ctx.moveTo(i, 0);
@@ -176,8 +177,8 @@ function createTronGridTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  ctx.strokeStyle = "rgba(0, 240, 255, 0.55)";
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.78)";
+  ctx.lineWidth = 4.5;
   for (const pos of [128, 256, 512, 768, 896]) {
     ctx.beginPath();
     ctx.moveTo(pos, 0);
@@ -244,7 +245,7 @@ function buildTronMonolith(
   const bodyGeo = new THREE.BoxGeometry(6.4, height, 6.4);
   const body = new THREE.Mesh(
     bodyGeo,
-    new THREE.MeshStandardMaterial({ color: 0x050a14, roughness: 0.2, metalness: 0.85 })
+    new THREE.MeshStandardMaterial({ color: 0x0f1d38, roughness: 0.22, metalness: 0.65 })
   );
   body.position.y = height / 2 + 0.8;
   const bodyEdges = new THREE.LineSegments(new THREE.EdgesGeometry(bodyGeo), edgeMat);
@@ -494,10 +495,10 @@ export default function AiProofWorld3D() {
     let disposed = false;
     let rafId = 0;
 
-    // 1. Pitch-Black Tron Scene + Neon Bloom
+    // 1. Brighter Crisp Tron Cyber-Navy Scene + Neon Bloom
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x030712);
-    scene.fog = new THREE.FogExp2(0x030712, 0.008);
+    scene.background = new THREE.Color(0x071226);
+    scene.fog = new THREE.FogExp2(0x071226, 0.0062);
 
     const camera = new THREE.PerspectiveCamera(
       54,
@@ -510,7 +511,7 @@ export default function AiProofWorld3D() {
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.18;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
@@ -523,14 +524,16 @@ export default function AiProofWorld3D() {
     composer.addPass(new RenderPass(scene, camera));
     const bloom = new UnrealBloomPass(
       new THREE.Vector2(container.clientWidth, container.clientHeight),
-      0.5,
-      0.4,
-      0.84
+      0.42,
+      0.38,
+      0.86
     );
     composer.addPass(bloom);
 
-    scene.add(new THREE.AmbientLight(0x38bdf8, 0.45));
-    const dirLight = new THREE.DirectionalLight(0xe0f2fe, 0.95);
+    scene.add(new THREE.AmbientLight(0x7dd3fc, 0.95));
+    const hemiLight = new THREE.HemisphereLight(0xbae6fd, 0x1e3a8a, 0.85);
+    scene.add(hemiLight);
+    const dirLight = new THREE.DirectionalLight(0xf0f9ff, 1.35);
     dirLight.position.set(40, 60, 30);
     scene.add(dirLight);
 
@@ -1446,31 +1449,83 @@ export default function AiProofWorld3D() {
         </div>
       )}
 
-      {/* 2-CHOICE REAL-LIFE TACTICAL PIVOT MODAL */}
+      {/* 2-CHOICE VISUAL HOLOGRAM TACTICAL PIVOT HUD */}
       {pivotPrompt && (
-        <div className="absolute inset-0 z-30 bg-black/70 flex items-center justify-center p-4">
+        <div className="absolute inset-0 z-30 bg-slate-950/55 backdrop-blur-[2px] flex items-center justify-center p-4">
           <div
-            style={{ backgroundColor: "#070B14" }}
-            className="w-full max-w-md border-2 border-[#00F0FF] text-[#F8FAFC] rounded-3xl p-6 shadow-2xl flex flex-col gap-3"
+            style={{ backgroundColor: "rgba(12, 24, 48, 0.96)" }}
+            className="w-full max-w-lg border-2 border-[#00F0FF] text-[#F8FAFC] rounded-3xl p-6 shadow-[0_0_40px_rgba(0,240,255,0.28)] flex flex-col gap-4"
           >
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[#FFAA00]">
-              Real-Life Skill Pivot • {pivotPrompt.station.def.taskName}
+            {/* Visual Header + Upgrade Path */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-8 h-8 rounded-xl bg-[#FFAA00]/20 border border-[#FFAA00]/50 flex items-center justify-center">
+                  <Zap className="w-4 h-4 text-[#FFAA00]" />
+                </span>
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#FFAA00]">
+                    Skill Evolution Gate
+                  </div>
+                  <div className="text-sm font-bold text-white">
+                    {pivotPrompt.station.def.taskName}{" "}
+                    <span className="text-[#00F0FF]">→ {pivotPrompt.station.def.humanUpgrade}</span>
+                  </div>
+                </div>
+              </div>
+              <span className="text-[10px] font-bold uppercase px-2.5 py-1 rounded-full bg-[#FF2A85]/20 border border-[#FF2A85]/60 text-[#FF7AB8]">
+                {pivotPrompt.station.def.vulnerability} AI Risk
+              </span>
             </div>
-            <p className="text-xs text-slate-300 bg-slate-900 rounded-xl p-3">
-              {pivotPrompt.station.def.aiThreatNote}
-            </p>
-            <div className="text-xs font-semibold text-[#00F0FF]">
-              How do you stay irreplaceable? (Press 1 or 2)
+
+            {/* Visual Threat Meter Bar */}
+            <div className="bg-slate-900/90 border border-cyan-500/25 rounded-2xl p-3 flex flex-col gap-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-cyan-200 font-semibold">Automation Threat</span>
+                <span className="text-[#FF2A85] font-mono font-bold">
+                  {pivotPrompt.station.def.vulnerability === "high"
+                    ? "92%"
+                    : pivotPrompt.station.def.vulnerability === "medium"
+                    ? "64%"
+                    : "32%"}
+                </span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#FFAA00] to-[#FF2A85]"
+                  style={{
+                    width:
+                      pivotPrompt.station.def.vulnerability === "high"
+                        ? "92%"
+                        : pivotPrompt.station.def.vulnerability === "medium"
+                        ? "64%"
+                        : "32%",
+                  }}
+                />
+              </div>
+              <p className="text-xs text-slate-200 leading-snug">
+                {pivotPrompt.station.def.aiThreatNote}
+              </p>
             </div>
-            <div className="flex flex-col gap-2">
+
+            <div className="text-xs font-bold text-[#00F0FF] flex items-center gap-1.5">
+              <UserCheck className="w-4 h-4" />
+              <span>Pick your real-life move (Keys 1 or 2):</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {pivotPrompt.options.map((opt, idx) => (
                 <button
                   key={idx}
                   onClick={() => pivotResolveRef.current?.(opt.isSmart)}
-                  className="text-left px-4 py-3 rounded-xl bg-slate-900 border border-cyan-500/35 hover:border-[#00F0FF] hover:bg-slate-800 text-xs font-semibold text-white cursor-pointer transition-colors"
+                  className="group text-left p-3.5 rounded-2xl bg-slate-900/95 border border-cyan-400/35 hover:border-[#00F0FF] hover:bg-sky-950/70 text-xs font-semibold text-white cursor-pointer transition-all flex flex-col gap-2"
                 >
-                  <span className="text-[#FF6B00] font-bold mr-2">{idx + 1}.</span>
-                  {opt.label}
+                  <div className="flex items-center justify-between">
+                    <span className="px-2 py-0.5 rounded-md bg-[#FF6B00] text-white text-[10px] font-black">
+                      KEY {idx + 1}
+                    </span>
+                    <Sparkles className="w-3.5 h-3.5 text-cyan-300 opacity-70 group-hover:opacity-100" />
+                  </div>
+                  <span className="leading-snug text-slate-100">{opt.label}</span>
                 </button>
               ))}
             </div>
