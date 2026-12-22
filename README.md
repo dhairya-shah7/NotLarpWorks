@@ -1,36 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Social Battery Survival (`notlarp.works`)
 
-## Getting Started
+**Turn your real daily-life problem into a playable browser game.**
 
-First, run the development server:
+Every day you walk into a crowded family gathering or networking mixer just trying to survive awkward small talk before your social battery hits zero. Move through the room, hide behind sofas and plants, recharge at the Balcony or Snack Table, grab a chai excuse in the Kitchen, and deflect AI-directed guests until you can slip out the Polite Exit.
 
+## Features
+- **Smooth 60 FPS 2D Canvas Engine:** Rounded entities, line-of-sight vision cones blocked by furniture, and tactile WASD / Arrow / Touch controls.
+- **Live AI Game Director (`/api/director`):** Dynamically generates unique guest personas, awkward openers, and evaluates your 1-tap deflection excuses in real time via **Groq** (`openai/gpt-oss-20b`) with **Gemini** (`gemini-3.5-flash-lite`) and deterministic fallbacks.
+- **3 Playable Modes:**
+  - **Family Gathering (Daily Seeded Run):** Shared daily layout + global leaderboard.
+  - **Tech Mixer (Endless):** Escalating waves of AI small-talkers every 22s.
+  - **Chaos Reunion:** Faster guests, blackout flickers, and tighter corridors.
+- **Global Leaderboard (`/api/leaderboard`):** Backed by Supabase (with graceful session fallback).
+
+## Run Locally
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+Open `http://localhost:3000`.
+
+### Optional Environment Variables (`.env.local`)
+```env
+GROQ_API_KEY=...
+GEMINI_API_KEY=...
+NEXT_PUBLIC_SUPABASE_URL=...
+NEXT_PUBLIC_SUPABASE_ANON_KEY=...
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### Supabase Table (Optional Global Leaderboard)
+```sql
+create table if not exists public.scores (
+  id uuid primary key default gen_random_uuid(),
+  nickname text not null,
+  mode text not null,
+  score integer not null,
+  battery_remaining integer not null,
+  deflections_count integer not null,
+  escaped boolean not null default false,
+  seed_key text not null,
+  created_at timestamptz not null default now()
+);
+```
