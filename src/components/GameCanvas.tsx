@@ -9,8 +9,11 @@ import {
   Sparkles,
   Timer,
   Trophy,
+  Volume2,
+  VolumeX,
   Wind,
 } from "lucide-react";
+import { sfx } from "@/lib/sound";
 import type {
   DeflectionEvalResponse,
   DeflectionOption,
@@ -61,6 +64,7 @@ export interface RunSummary {
 
 interface GameCanvasProps {
   mode: GameMode;
+  customScenario?: string;
   onRunEnd: (summary: RunSummary) => void;
   onExitToMenu: () => void;
 }
@@ -113,10 +117,12 @@ function pointInZone(x: number, y: number, z: RoomZone): boolean {
 
 export default function GameCanvas({
   mode,
+  customScenario,
   onRunEnd,
   onExitToMenu,
 }: GameCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [muted, setMuted] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [venueTitle, setVenueTitle] = useState("Loading Room...");
@@ -219,8 +225,9 @@ export default function GameCanvas({
           body: JSON.stringify({
             action: "generate_cast",
             mode,
-            seedKey,
+            seedKey: customScenario || seedKey,
             wave: 1,
+            ...(customScenario ? { customScenario } : {}),
           }),
         });
         cast = await res.json();
@@ -359,9 +366,11 @@ export default function GameCanvas({
 
       sim.battery = clamp(sim.battery + evalRes.batteryDelta, 0, 100);
       if (evalRes.success) {
+        sfx.playDeflectSuccess();
         sim.deflectionsCount += 1;
         sim.score += 180;
       } else {
+        sfx.playDeflectFail();
         sim.score += 40;
       }
 
@@ -526,6 +535,7 @@ export default function GameCanvas({
             if (sim.countdown <= 0 && !sim.exitUnlocked) {
               sim.exitUnlocked = true;
               setExitUnlocked(true);
+              sfx.playDoorUnlock();
               sim.pops.push({
                 id: Date.now(),
                 x: WORLD_WIDTH - 120,
@@ -567,6 +577,7 @@ export default function GameCanvas({
                   sim.hasDrink = true;
                   sim.drinkProgress = 0;
                   setHasDrink(true);
+                  sfx.playChaiGrab();
                   sim.pops.push({
                     id: Date.now(),
                     x: sim.player.x,
@@ -578,6 +589,7 @@ export default function GameCanvas({
                 }
               } else if (z.id === "exit_door" && sim.exitUnlocked && !sim.ended) {
                 sim.ended = true;
+                sfx.playWin();
                 const finalScore = Math.round(
                   sim.score + sim.battery * 12 + sim.deflectionsCount * 100
                 );
@@ -720,6 +732,7 @@ export default function GameCanvas({
             // Cornered / Caught!
             if (distToPlayer < sim.player.r + 20 && !inBalcony && !sim.ended) {
               sim.paused = true;
+              sfx.playAlert();
               setActiveGuest({ ...g });
               break;
             }
@@ -989,6 +1002,21 @@ export default function GameCanvas({
       {/* Top HUD Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-[#FFFDF9] border border-[#E6DEC8] rounded-2xl px-4 py-3 shadow-sm">
         <div className="flex items-center gap-3">
+          <button
+            onClick={() => {
+              const next = !muted;
+              sfx.muted = next;
+              setMuted(next);
+            }}
+            title={muted ? "Unmute sound" : "Mute sound"}
+            className="p-2 rounded-xl bg-[#F4EFE6] hover:bg-[#EAE2D3] text-[#1E1B18] transition-colors cursor-pointer"
+          >
+            {muted ? (
+              <VolumeX className="w-4 h-4 text-[#8B8175]" />
+            ) : (
+              <Volume2 className="w-4 h-4 text-[#1E1B18]" />
+            )}
+          </button>
           <button
             onClick={onExitToMenu}
             className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-[#F2ECE1] hover:bg-[#E7DFD1] text-[#1E1B18] transition-colors cursor-pointer"

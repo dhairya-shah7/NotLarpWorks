@@ -112,12 +112,14 @@ export function buildDeterministicCast(
     daily: "Sunday Living Room: Daily Gauntlet",
     endless: `Tech & Family Mixer — Wave ${wave}`,
     chaos: "Blackout Reunion: Maximum Awkwardness",
+    custom: `Custom Gathering: ${seedKey.slice(0, 32)}`,
   };
 
   const twists: Record<GameMode, string> = {
     daily: "Same room & guests for everyone today. Protect your battery and slip out.",
     endless: "New wave of talkers entered. Use the Snack Table and Kitchen props wisely.",
     chaos: "Lights flicker and guests spot faster. Keep moving and deflect cleanly!",
+    custom: "AI-adapted room for your scenario. Dodge small talk and reach the exit!",
   };
 
   return {

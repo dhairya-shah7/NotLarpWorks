@@ -56,6 +56,10 @@ const MODES: Array<{
 
 export default function HomePage() {
   const [selectedMode, setSelectedMode] = useState<GameMode | null>(null);
+  const [customScenario, setCustomScenario] = useState<string>("");
+  const [activeScenario, setActiveScenario] = useState<string | undefined>(
+    undefined
+  );
   const [runKey, setRunKey] = useState(0);
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
 
@@ -100,9 +104,10 @@ export default function HomePage() {
     }
   }, [selectedMode, runSummary]);
 
-  const startGame = (mode: GameMode) => {
+  const startGame = (mode: GameMode, scenario?: string) => {
     setRunSummary(null);
     setSubmitted(false);
+    setActiveScenario(scenario);
     setSelectedMode(mode);
     setRunKey((k) => k + 1);
   };
@@ -175,6 +180,7 @@ export default function HomePage() {
         <GameCanvas
           key={`${selectedMode}-${runKey}`}
           mode={selectedMode}
+          customScenario={activeScenario}
           onRunEnd={handleRunEnd}
           onExitToMenu={() => {
             setSelectedMode(null);
@@ -323,6 +329,63 @@ export default function HomePage() {
                 </button>
               );
             })}
+          </section>
+
+          {/* Custom AI Gathering Mode */}
+          <section className="stagger-card bg-[#FFFDF9] border border-[#E2D8C8] rounded-3xl p-5 shadow-sm flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-[#1E1B18]">
+                  Custom Gathering Mode
+                </h2>
+                <p className="text-xs text-[#6B6257]">
+                  Type any real-life awkward situation and the AI Director generates a custom room &amp; cast.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  "Startup Demo Day",
+                  "In-Laws Dinner",
+                  "College Orientation",
+                  "Hackathon Networking",
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setCustomScenario(preset)}
+                    className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#F2ECE1] hover:bg-[#E7DFD1] text-[#1E1B18] transition-colors cursor-pointer"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (customScenario.trim().length >= 2) {
+                  startGame("custom", customScenario.trim());
+                }
+              }}
+              className="flex flex-wrap gap-2.5"
+            >
+              <input
+                type="text"
+                value={customScenario}
+                onChange={(e) => setCustomScenario(e.target.value)}
+                placeholder="e.g. Cousin's Wedding Reception, Office Holiday Party..."
+                maxLength={80}
+                className="flex-1 min-w-[220px] px-4 py-2.5 rounded-xl border border-[#DDD4C2] bg-white text-sm text-[#1E1B18] focus:outline-none focus:border-[#1E1B18]"
+              />
+              <button
+                type="submit"
+                disabled={customScenario.trim().length < 2}
+                className="px-5 py-2.5 rounded-xl bg-[#D94E34] text-white text-sm font-semibold hover:bg-[#BE422A] disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                Generate &amp; Play
+              </button>
+            </form>
           </section>
         </div>
       )}

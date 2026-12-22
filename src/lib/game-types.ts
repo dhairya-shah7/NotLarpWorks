@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const GameModeSchema = z.enum(["daily", "endless", "chaos"]);
+export const GameModeSchema = z.enum(["daily", "endless", "chaos", "custom"]);
 export type GameMode = z.infer<typeof GameModeSchema>;
 
 export const ZoneIdSchema = z.enum([

@@ -16,6 +16,7 @@ const CastRequestSchema = z.object({
   mode: GameModeSchema,
   seedKey: z.string().min(1).max(64),
   wave: z.number().int().min(1).max(20).default(1),
+  customScenario: z.string().trim().min(2).max(80).optional(),
 });
 
 const RequestSchema = z.discriminatedUnion("action", [
@@ -136,7 +137,11 @@ export async function POST(req: NextRequest) {
         ? 5
         : Math.min(3 + Math.floor(payload.wave - 1), 6);
 
-    const prompt = `Generate a JSON object for a ${payload.mode} mode round (wave ${payload.wave}, seed "${payload.seedKey}") with ${count} distinct, hilarious, relatable small-talk guests at a gathering.
+    const scenarioContext = payload.customScenario
+      ? `Custom scenario requested by player: "${payload.customScenario}". Tailor every guest's name, archetype, awkward opener, and deflection options specifically to this real-life setting!`
+      : `Mode: ${payload.mode}, wave ${payload.wave}, seed "${payload.seedKey}".`;
+
+    const prompt = `Generate a JSON object for a round (${scenarioContext}) with ${count} distinct, hilarious, relatable small-talk guests at a gathering.
 Schema:
 {
   "venueTitle": "short 3-6 word room title",
