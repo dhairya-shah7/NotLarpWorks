@@ -8,6 +8,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import {
   Briefcase,
   Cpu,
+  Crosshair,
   Flame,
   Heart,
   RotateCcw,
@@ -38,9 +39,17 @@ interface StationRuntime {
   status: "vulnerable" | "automated" | "evolved";
 }
 
+interface RibbonTrail {
+  points: THREE.Vector3[];
+  mesh: THREE.Mesh;
+  geo: THREE.BufferGeometry;
+}
+
 interface HunterBike {
+  id: number;
   mesh: THREE.Group;
   wheels: THREE.Mesh[];
+  trail: RibbonTrail;
   x: number;
   z: number;
   angle: number;
@@ -86,17 +95,76 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+function createRibbonTrail(
+  scene: THREE.Scene,
+  colorHex: number,
+  length = 28,
+  startX = 0,
+  startZ = 0
+): RibbonTrail {
+  const points = Array.from(
+    { length },
+    () => new THREE.Vector3(startX, 0.08, startZ)
+  );
+  const positions = new Float32Array(length * 2 * 3);
+  const indices: number[] = [];
+  for (let i = 0; i < length - 1; i++) {
+    const a = i * 2;
+    const b = i * 2 + 1;
+    const c = (i + 1) * 2;
+    const d = (i + 1) * 2 + 1;
+    indices.push(a, b, c, b, d, c);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+
+  const mat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.86,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  return { points, mesh, geo };
+}
+
+function updateRibbonTrail(
+  trail: RibbonTrail,
+  x: number,
+  y: number,
+  z: number,
+  height = 0.72
+) {
+  trail.points.pop();
+  trail.points.unshift(new THREE.Vector3(x, y, z));
+  const attr = trail.geo.getAttribute("position") as THREE.BufferAttribute;
+  const arr = attr.array as Float32Array;
+  for (let i = 0; i < trail.points.length; i++) {
+    const p = trail.points[i];
+    const fadeH = height * (1 - i / trail.points.length);
+    const idx = i * 6;
+    arr[idx] = p.x;
+    arr[idx + 1] = p.y;
+    arr[idx + 2] = p.z;
+    arr[idx + 3] = p.x;
+    arr[idx + 4] = p.y + fadeH;
+    arr[idx + 5] = p.z;
+  }
+  attr.needsUpdate = true;
+}
+
 function createTronGridTexture(): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 1024;
   c.height = 1024;
   const ctx = c.getContext("2d")!;
 
-  // Deep pitch-black cyber floor
   ctx.fillStyle = "#030712";
   ctx.fillRect(0, 0, 1024, 1024);
 
-  // Fine cyan sub-grid
   ctx.strokeStyle = "rgba(0, 240, 255, 0.14)";
   ctx.lineWidth = 1.5;
   for (let i = 0; i <= 1024; i += 32) {
@@ -108,7 +176,6 @@ function createTronGridTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // Major glowing Tron highways
   ctx.strokeStyle = "rgba(0, 240, 255, 0.55)";
   ctx.lineWidth = 4;
   for (const pos of [128, 256, 512, 768, 896]) {
@@ -163,10 +230,8 @@ function buildTronMonolith(
   const group = new THREE.Group();
   group.position.set(x, 0, z);
 
-  // Obsidian stepped circuit base
-  const baseGeo = new THREE.BoxGeometry(9.2, 0.8, 9.2);
   const base = new THREE.Mesh(
-    baseGeo,
+    new THREE.BoxGeometry(9.2, 0.8, 9.2),
     new THREE.MeshStandardMaterial({ color: 0x090f1d, roughness: 0.3, metalness: 0.8 })
   );
   base.position.y = 0.4;
@@ -175,7 +240,6 @@ function buildTronMonolith(
   const edgeMat = new THREE.LineBasicMaterial({ color: 0xffaa00 });
   const neonMat = new THREE.MeshBasicMaterial({ color: 0xffaa00 });
 
-  // Sleek dark obsidian monolith with glowing Tron edge lines
   const height = 14 + (Math.abs(x + z) % 3) * 3.5;
   const bodyGeo = new THREE.BoxGeometry(6.4, height, 6.4);
   const body = new THREE.Mesh(
@@ -187,14 +251,12 @@ function buildTronMonolith(
   bodyEdges.position.copy(body.position);
   group.add(body, bodyEdges);
 
-  // Glowing horizontal neon circuit bands on all 4 sides
   for (let row = 0; row < 4; row++) {
     const strip = new THREE.Mesh(new THREE.BoxGeometry(6.55, 0.16, 6.55), neonMat);
     strip.position.y = 2.8 + row * 3.0;
     group.add(strip);
   }
 
-  // Floating rotating holographic ring at summit
   const holoRing = new THREE.Mesh(
     new THREE.TorusGeometry(2.6, 0.1, 10, 36),
     neonMat
@@ -203,7 +265,6 @@ function buildTronMonolith(
   holoRing.position.y = height + 2.4;
   group.add(holoRing);
 
-  // Holographic Digital Signboard
   const signTex = createNeonSignTexture(def.taskName, def.humanUpgrade);
   const sign = new THREE.Mesh(
     new THREE.BoxGeometry(6.4, 2.0, 0.2),
@@ -212,7 +273,6 @@ function buildTronMonolith(
   sign.position.set(0, 7.6, 3.38);
   group.add(sign);
 
-  // Glowing Upgrade Pad
   const padZ = z < 0 ? 7.2 : -7.2;
   const padMesh = new THREE.Mesh(
     new THREE.TorusGeometry(2.8, 0.16, 12, 36),
@@ -235,54 +295,80 @@ function buildTronMonolith(
   };
 }
 
+// Iconic Curved Tron: Legacy Light-Cycle Silhouette!
 function createTronLightCycle(colorHex: number): {
   group: THREE.Group;
   wheels: THREE.Mesh[];
 } {
   const group = new THREE.Group();
-  const darkBodyMat = new THREE.MeshStandardMaterial({
-    color: 0x070b14,
-    roughness: 0.2,
-    metalness: 0.9,
+  const darkArmor = new THREE.MeshStandardMaterial({
+    color: 0x060911,
+    roughness: 0.18,
+    metalness: 0.92,
   });
   const neonMat = new THREE.MeshBasicMaterial({ color: colorHex });
 
-  // Sleek low-slung Light-Cycle spine
-  const spine = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.58, 2.85), darkBodyMat);
-  spine.position.y = 0.68;
-  group.add(spine);
+  // Sculpted arched Light-Cycle fairing (side profile extruded along X)
+  const shape = new THREE.Shape();
+  shape.moveTo(-1.45, 0.35);
+  shape.quadraticCurveTo(-1.1, 1.35, -0.1, 1.32); // rear arch over back wheel
+  shape.quadraticCurveTo(0.85, 1.28, 1.55, 0.62); // nose sweep toward front wheel
+  shape.lineTo(1.25, 0.25);
+  shape.lineTo(-1.25, 0.25);
+  shape.closePath();
 
-  // Curved rider canopy / cowl
-  const cowl = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.44, 1.35), darkBodyMat);
-  cowl.position.set(0, 1.05, -0.05);
-  cowl.rotation.x = 0.18;
-  group.add(cowl);
+  const fairingGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.56,
+    bevelEnabled: true,
+    bevelThickness: 0.08,
+    bevelSize: 0.06,
+    bevelSegments: 3,
+  });
+  // Rotate so length is along Z (+Z front) and centered on X
+  fairingGeo.rotateY(-Math.PI / 2);
+  fairingGeo.translate(0.28, 0, 0);
 
-  // Glowing side neon rails
-  const railL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 2.6), neonMat);
-  railL.position.set(-0.37, 0.72, 0);
-  const railR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 2.6), neonMat);
-  railR.position.set(0.37, 0.72, 0);
-  const crest = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 1.5), neonMat);
-  crest.position.set(0, 1.28, -0.05);
-  crest.rotation.x = 0.18;
-  group.add(railL, railR, crest);
+  const fairing = new THREE.Mesh(fairingGeo, darkArmor);
+  group.add(fairing);
 
-  // 2 Giant Glowing Hubless Tron Wheels (front +Z, rear -Z)
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x0b101b, roughness: 0.4, metalness: 0.8 });
-  const wheelOuterGeo = new THREE.CylinderGeometry(0.56, 0.56, 0.36, 24);
-  wheelOuterGeo.rotateZ(Math.PI / 2);
-  const neonRimGeo = new THREE.TorusGeometry(0.52, 0.065, 10, 28);
-  neonRimGeo.rotateY(Math.PI / 2);
+  // Glowing neon arch trim along the spine & sides
+  const neonArch = new THREE.Mesh(
+    new THREE.TorusGeometry(1.18, 0.055, 8, 28, Math.PI * 0.72),
+    neonMat
+  );
+  neonArch.rotation.y = Math.PI / 2;
+  neonArch.rotation.z = 0.38;
+  neonArch.position.set(0, 0.42, 0.05);
+  group.add(neonArch);
+
+  const sideStripL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, 2.3), neonMat);
+  sideStripL.position.set(-0.36, 0.62, 0.05);
+  const sideStripR = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, 2.3), neonMat);
+  sideStripR.position.set(0.36, 0.62, 0.05);
+  group.add(sideStripL, sideStripR);
+
+  // Rider Helmet & Visor leaning into the cycle
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 16), darkArmor);
+  helmet.position.set(0, 1.38, 0.12);
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, 0.2), neonMat);
+  visor.position.set(0, 1.4, 0.28);
+  group.add(helmet, visor);
+
+  // 2 Wide Hubless Glowing Neon Wheels (front +Z, rear -Z)
+  const tireGeo = new THREE.CylinderGeometry(0.62, 0.62, 0.48, 28);
+  tireGeo.rotateZ(Math.PI / 2);
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.4, metalness: 0.8 });
+  const rimGeo = new THREE.TorusGeometry(0.57, 0.075, 10, 32);
+  rimGeo.rotateY(Math.PI / 2);
 
   const wheels: THREE.Mesh[] = [];
-  for (const wz of [1.15, -1.15]) {
-    const tire = new THREE.Mesh(wheelOuterGeo, tireMat);
-    tire.position.set(0, 0.56, wz);
-    const rimL = new THREE.Mesh(neonRimGeo, neonMat);
-    rimL.position.set(-0.19, 0.56, wz);
-    const rimR = new THREE.Mesh(neonRimGeo, neonMat);
-    rimR.position.set(0.19, 0.56, wz);
+  for (const wz of [1.28, -1.22]) {
+    const tire = new THREE.Mesh(tireGeo, tireMat);
+    tire.position.set(0, 0.62, wz);
+    const rimL = new THREE.Mesh(rimGeo, neonMat);
+    rimL.position.set(-0.25, 0.62, wz);
+    const rimR = new THREE.Mesh(rimGeo, neonMat);
+    rimR.position.set(0.25, 0.62, wz);
     group.add(tire, rimL, rimR);
     wheels.push(tire);
   }
@@ -293,14 +379,8 @@ function createTronLightCycle(colorHex: number): {
 function createWingmanDrone(): THREE.Group {
   const g = new THREE.Group();
   const cyanMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
-  const core = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.45, 0),
-    cyanMat
-  );
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(0.85, 0.06, 8, 24),
-    cyanMat
-  );
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), cyanMat);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.06, 8, 24), cyanMat);
   ring.rotation.x = Math.PI / 2;
   g.add(core, ring);
   return g;
@@ -325,7 +405,7 @@ export default function AiProofWorld3D() {
   const [runId, setRunId] = useState(1);
 
   const [waveBrief, setWaveBrief] = useState(
-    "Ride the Orange Light-Cycle • Dodge Pink Hunter Bikes • Evolve Towers!"
+    "Ride the Orange Light-Cycle • Evolve all 6 Monoliths to destroy Pink Hunters!"
   );
   const [score, setScore] = useState(0);
   const [integrity, setIntegrity] = useState(100);
@@ -337,8 +417,16 @@ export default function AiProofWorld3D() {
   const [alertBanner, setAlertBanner] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
 
+  // Slow-Motion Standoff Duel State!
+  const [standoff, setStandoff] = useState<{
+    hunterId: number;
+    progress: number; // 0..1 shrinking target ring
+  } | null>(null);
+  const standoffActionRef = useRef<((shotSuccess: boolean, hunterId: number) => void) | null>(null);
+
   const [runEnded, setRunEnded] = useState<{
     survived: boolean;
+    wonAllSix: boolean;
     score: number;
     evolvedTasks: string[];
     lostTasks: string[];
@@ -365,9 +453,17 @@ export default function AiProofWorld3D() {
 
   useEffect(() => {
     if (!alertBanner) return;
-    const t = setTimeout(() => setAlertBanner(null), 3200);
+    const t = setTimeout(() => setAlertBanner(null), 3000);
     return () => clearTimeout(t);
   }, [alertBanner]);
+
+  const fireStandoffShot = useCallback(() => {
+    if (!standoff || !standoffActionRef.current) return;
+    // Sweet spot: 0.45..0.82
+    const hit = standoff.progress >= 0.42 && standoff.progress <= 0.85;
+    standoffActionRef.current(hit, standoff.hunterId);
+    setStandoff(null);
+  }, [standoff]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -376,10 +472,10 @@ export default function AiProofWorld3D() {
     let disposed = false;
     let rafId = 0;
 
-    // 1. Pitch-Black Tron Scene + Selective Neon Bloom
+    // 1. Pitch-Black Tron Scene + Neon Bloom
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x030712);
-    scene.fog = new THREE.FogExp2(0x030712, 0.0085);
+    scene.fog = new THREE.FogExp2(0x030712, 0.008);
 
     const camera = new THREE.PerspectiveCamera(
       54,
@@ -405,18 +501,18 @@ export default function AiProofWorld3D() {
     composer.addPass(new RenderPass(scene, camera));
     const bloom = new UnrealBloomPass(
       new THREE.Vector2(container.clientWidth, container.clientHeight),
-      0.48,
+      0.5,
       0.4,
-      0.85
+      0.84
     );
     composer.addPass(bloom);
 
     scene.add(new THREE.AmbientLight(0x38bdf8, 0.45));
-    const dirLight = new THREE.DirectionalLight(0xe0f2fe, 0.9);
+    const dirLight = new THREE.DirectionalLight(0xe0f2fe, 0.95);
     dirLight.position.set(40, 60, 30);
     scene.add(dirLight);
 
-    // 2. Vast 240x240 Tron Cyber Grid Floor
+    // 2. 240x240 Tron Cyber Grid
     const gridTex = createTronGridTexture();
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(240, 240),
@@ -425,7 +521,6 @@ export default function AiProofWorld3D() {
     ground.rotation.x = -Math.PI / 2;
     scene.add(ground);
 
-    // Glowing Tron Skyline Monoliths around horizon (with neon edge wireframes!)
     const skylineBodyMat = new THREE.MeshBasicMaterial({ color: 0x040812 });
     const skylineEdgeCyan = new THREE.LineBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.42 });
     const skylineEdgePink = new THREE.LineBasicMaterial({ color: 0xff2a85, transparent: true, opacity: 0.35 });
@@ -444,13 +539,13 @@ export default function AiProofWorld3D() {
       scene.add(mesh, edge);
     }
 
-    // 3 Randomly Scattered Neon Energy Ramps across the map (never clustered in center!)
-    const ramps: Array<{ x: number; z: number; rotY: number }> = [];
+    // 3 Randomly Placed Neon Energy Ramps across outer/mid grid
+    const ramps: Array<{ x: number; z: number }> = [];
     const rampMat = new THREE.MeshBasicMaterial({ color: 0xff6b00, transparent: true, opacity: 0.85 });
     const rampEdgeMat = new THREE.LineBasicMaterial({ color: 0x00f0ff });
     for (let i = 0; i < 3; i++) {
       const ang = (i / 3) * Math.PI * 2 + Math.random() * 1.1;
-      const dist = 36 + Math.random() * 44; // outer/mid grid, away from center
+      const dist = 38 + Math.random() * 44;
       const rx = Math.round(Math.cos(ang) * dist);
       const rz = Math.round(Math.sin(ang) * dist);
       const rotY = Math.random() * Math.PI * 2;
@@ -465,10 +560,10 @@ export default function AiProofWorld3D() {
       rEdge.position.copy(rMesh.position);
       rEdge.rotation.copy(rMesh.rotation);
       scene.add(rMesh, rEdge);
-      ramps.push({ x: rx, z: rz, rotY });
+      ramps.push({ x: rx, z: rz });
     }
 
-    // 3. Human-Edge Cores (Glowing Emerald Crystals)
+    // 3. Human-Edge Cores
     const cores: HumanCore[] = [];
     for (const [cx, cz] of [
       [0, -44], [0, 44], [-48, 0], [48, 0], [-58, 38], [58, 38], [-58, -56], [58, -56],
@@ -491,7 +586,6 @@ export default function AiProofWorld3D() {
       cores.push({ mesh: cg, x: cx, z: cz, active: true, respawnTimer: 0, phase: cx });
     }
 
-    // Pink Sky-Beam for Model Drops
     const skyBeam = new THREE.Mesh(
       new THREE.CylinderGeometry(2.0, 2.8, 60, 20, 1, true),
       new THREE.MeshBasicMaterial({
@@ -505,22 +599,11 @@ export default function AiProofWorld3D() {
     scene.add(skyBeam);
     let skyBeamTimer = 0;
 
-    // 4. Player Orange Tron Light-Cycle + Glowing Orange Light Ribbon Trail
+    // 4. Orange Player Light-Cycle + Thick 3D Glowing Orange Ribbon Wall!
     const playerBike = createTronLightCycle(0xff6b00);
     playerBike.group.position.set(0, 0, 28);
     scene.add(playerBike.group);
-
-    const TRAIL_LEN = 42;
-    const trailPts: THREE.Vector3[] = Array.from(
-      { length: TRAIL_LEN },
-      () => new THREE.Vector3(0, 0.55, 28)
-    );
-    const trailGeo = new THREE.BufferGeometry().setFromPoints(trailPts);
-    const trailLine = new THREE.Line(
-      trailGeo,
-      new THREE.LineBasicMaterial({ color: 0xff6b00 })
-    );
-    scene.add(trailLine);
+    const playerTrail = createRibbonTrail(scene, 0xff6b00, 32, 0, 28);
 
     const copilots: THREE.Group[] = [];
     const hunterBikes: HunterBike[] = [];
@@ -596,18 +679,27 @@ export default function AiProofWorld3D() {
     let countdown = 90;
     let modelDropTimer = 2.5;
     let ended = false;
+    let hunterIdSeq = 1;
 
-    const finishGame = (survived: boolean) => {
+    // Slow-Mo Standoff runtime
+    let standoffActive: { hunterId: number; progress: number } | null = null;
+
+    const finishGame = (survived: boolean, wonAllSix = false) => {
       if (ended) return;
       ended = true;
+      standoffActive = null;
+      setStandoff(null);
       if (survived) sfx.playWin();
       else sfx.playDeflectFail();
 
       const evolvedTasks = stations.filter((s) => s.status === "evolved").map((s) => s.def.taskName);
       const lostTasks = stations.filter((s) => s.status !== "evolved").map((s) => s.def.taskName);
-      const finalScore = Math.round(curScore + curEvolved * 250 + curCopilots * 150);
+      const finalScore = Math.round(
+        curScore + curEvolved * 250 + curCopilots * 150 + (wonAllSix ? 800 : 0)
+      );
       setRunEnded({
         survived,
+        wonAllSix,
         score: finalScore,
         evolvedTasks,
         lostTasks,
@@ -633,7 +725,41 @@ export default function AiProofWorld3D() {
         .catch(() => {});
     };
 
+    const destroyHunter = (idx: number, colorHex: number) => {
+      const h = hunterBikes[idx];
+      if (!h) return;
+      scene.remove(h.mesh);
+      scene.remove(h.trail.mesh);
+      spawnShatter(h.x, h.z, colorHex);
+      spawnShockwave(h.x, h.z, colorHex);
+      hunterBikes.splice(idx, 1);
+    };
+
+    standoffActionRef.current = (shotSuccess: boolean, hunterId: number) => {
+      const idx = hunterBikes.findIndex((h) => h.id === hunterId);
+      standoffActive = null;
+      if (idx === -1) return;
+      const h = hunterBikes[idx];
+
+      if (shotSuccess) {
+        destroyHunter(idx, 0x00f0ff);
+        curScore += 320;
+        setScore(curScore);
+        setAlertBanner("PERFECT SHOT! Pink Hunter Shattered in Slow-Mo (+320)!");
+        sfx.playDeflectSuccess();
+      } else {
+        curIntegrity = clamp(curIntegrity - 25, 0, 100);
+        bike.speed *= -0.5;
+        destroyHunter(idx, 0xff2a85);
+        setIntegrity(curIntegrity);
+        setAlertBanner("Missed Standoff Shot! Pink Hunter Hit -25%!");
+        sfx.playDeflectFail();
+        if (curIntegrity <= 0) finishGame(false, false);
+      }
+    };
+
     const triggerModelDrop = () => {
+      if (ended) return;
       const candidates = stations.filter((s) => s.status === "vulnerable");
       const target =
         candidates.length > 0
@@ -653,15 +779,18 @@ export default function AiProofWorld3D() {
       sfx.playAlert();
       setAlertBanner(`CORRUPTED! "${target.def.taskName}" spawned a Pink Hunter Bike!`);
 
-      // Spawn FAST Pink Neon Hunter Bike!
       const hBike = createTronLightCycle(0xff2a85);
       const sx = target.x;
       const sz = target.z + (target.z < 0 ? 6.0 : -6.0);
       hBike.group.position.set(sx, 0, sz);
       scene.add(hBike.group);
+      const hTrail = createRibbonTrail(scene, 0xff2a85, 24, sx, sz);
+
       hunterBikes.push({
+        id: hunterIdSeq++,
         mesh: hBike.group,
         wheels: hBike.wheels,
+        trail: hTrail,
         x: sx,
         z: sz,
         angle: 0,
@@ -672,6 +801,13 @@ export default function AiProofWorld3D() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (document.activeElement?.tagName === "INPUT") return;
+      if (standoffActive && e.code === "Space") {
+        e.preventDefault();
+        const hit = standoffActive.progress >= 0.42 && standoffActive.progress <= 0.85;
+        standoffActionRef.current?.(hit, standoffActive.hunterId);
+        setStandoff(null);
+        return;
+      }
       const k = e.key.toLowerCase();
       if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift"].includes(k)) {
         e.preventDefault();
@@ -699,10 +835,22 @@ export default function AiProofWorld3D() {
       if (disposed) return;
       rafId = requestAnimationFrame(animate);
 
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const rawDt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      if (!ended) {
+      // Slow-Motion Time Scale during Standoff!
+      const dt = standoffActive ? rawDt * 0.12 : rawDt;
+
+      if (standoffActive && !ended) {
+        standoffActive.progress += rawDt * 0.65;
+        setStandoff({ ...standoffActive });
+        if (standoffActive.progress >= 1.0) {
+          standoffActionRef.current?.(false, standoffActive.hunterId);
+          setStandoff(null);
+        }
+      }
+
+      if (!ended && !standoffActive) {
         countdown = Math.max(0, countdown - dt);
         modelDropTimer -= dt;
         if (modelDropTimer <= 0 && stations.length > 0) {
@@ -710,7 +858,7 @@ export default function AiProofWorld3D() {
           triggerModelDrop();
         }
         if (countdown <= 0) {
-          finishGame(true);
+          finishGame(true, false);
         }
       }
 
@@ -719,7 +867,7 @@ export default function AiProofWorld3D() {
         if (skyBeamTimer <= 0) skyBeam.visible = false;
       }
 
-      // Orange Light-Cycle Driving + Boost + Random Ramps
+      // Orange Light-Cycle Driving
       const boosting = keys.has("shift") && bike.boost > 1;
       if (boosting) bike.boost = Math.max(0, bike.boost - 28 * dt);
       else bike.boost = Math.min(100, bike.boost + 12 * dt);
@@ -759,7 +907,6 @@ export default function AiProofWorld3D() {
         bike.z = nz;
       }
 
-      // Random Ramps Launch
       for (const r of ramps) {
         if (Math.abs(bike.x - r.x) < 3.0 && Math.abs(bike.z - r.z) < 3.8 && bike.y <= 0.1 && Math.abs(bike.speed) > 8) {
           bike.vy = Math.min(13.5, Math.abs(bike.speed) * 0.5);
@@ -777,16 +924,14 @@ export default function AiProofWorld3D() {
 
       playerBike.group.position.set(bike.x, bike.y, bike.z);
       playerBike.group.rotation.y = bike.angle;
-      // Lean bike into turns like Tron!
       playerBike.group.rotation.z = -steerInput * Math.min(0.28, Math.abs(bike.speed) * 0.012);
       playerBike.group.rotation.x = bike.y > 0 ? -bike.vy * 0.035 : 0;
       for (const w of playerBike.wheels) w.rotation.x += bike.speed * dt * 1.8;
 
-      trailPts.pop();
-      trailPts.unshift(new THREE.Vector3(bike.x, bike.y + 0.55, bike.z));
-      trailGeo.setFromPoints(trailPts);
+      if (!standoffActive) {
+        updateRibbonTrail(playerTrail, bike.x, bike.y + 0.08, bike.z, 0.78);
+      }
 
-      // Orbiting Single Cyan Wingman
       copilots.forEach((cp, idx) => {
         const ang = now * 0.0034 + idx;
         cp.position.set(
@@ -801,7 +946,6 @@ export default function AiProofWorld3D() {
         s.holoRing.rotation.z += dt * 1.4;
       }
 
-      // Human-Edge Cores
       for (const c of cores) {
         c.phase += dt * 3;
         if (c.active) {
@@ -827,7 +971,7 @@ export default function AiProofWorld3D() {
         }
       }
 
-      // Station Evolution (Single Wingman + 10%->50% save chance)
+      // Station Evolution + 6/6 Instant Victory Shatter!
       for (const s of stations) {
         const padZ = s.z + (s.z < 0 ? 7.2 : -7.2);
         if (
@@ -857,11 +1001,21 @@ export default function AiProofWorld3D() {
           setEvolvedCount(curEvolved);
           setWingmanChancePct(pct);
           setScore(curScore);
-          setAlertBanner(`Evolved "${s.def.taskName}"! Wingman Save: ${pct}%`);
+
+          // If all 6 evolved -> Destroy ALL Pink Hunters & Win!
+          if (curEvolved >= 6) {
+            for (let k = hunterBikes.length - 1; k >= 0; k--) {
+              destroyHunter(k, 0x00f0ff);
+            }
+            setAlertBanner("ALL 6 SKILLS EVOLVED! All Pink Hunters Shattered!");
+            setTimeout(() => finishGame(true, true), 900);
+          } else {
+            setAlertBanner(`Evolved "${s.def.taskName}"! Wingman Save: ${pct}%`);
+          }
         }
       }
 
-      // Fast Pink Neon Hunter Bikes + 10%->50% Wingman Intercept!
+      // Fast Pink Neon Hunter Bikes + Wingman Save + Slow-Mo Standoff!
       for (let i = hunterBikes.length - 1; i >= 0; i--) {
         const h = hunterBikes[i];
         h.hitCooldown = Math.max(0, h.hitCooldown - dt);
@@ -876,39 +1030,28 @@ export default function AiProofWorld3D() {
         h.mesh.rotation.y = h.angle;
         for (const w of h.wheels) w.rotation.x += h.speed * dt * 1.8;
 
-        if (dist < 2.6 && h.hitCooldown <= 0 && !ended) {
+        if (!standoffActive) {
+          updateRibbonTrail(h.trail, h.x, 0.08, h.z, 0.72);
+        }
+
+        // Trigger Slow-Mo Standoff (or Wingman Intercept) when Hunter closes in!
+        if (dist < 4.5 && h.hitCooldown <= 0 && !ended && !standoffActive) {
           const saveProb =
             curCopilots > 0 ? Math.min(0.5, 0.1 + (curScore / 2500) * 0.4) : 0;
           const pctLabel = Math.round(saveProb * 100);
-          const wingmanSaved = curCopilots > 0 && Math.random() < saveProb;
 
-          if (wingmanSaved) {
-            scene.remove(h.mesh);
-            hunterBikes.splice(i, 1);
-            spawnShatter(h.x, h.z, 0x00f0ff);
-            spawnShockwave(h.x, h.z, 0x00f0ff);
+          if (curCopilots > 0 && Math.random() < saveProb) {
+            destroyHunter(i, 0x00f0ff);
             curScore += 200;
             setScore(curScore);
             setWingmanChancePct(Math.round(Math.min(0.5, 0.1 + (curScore / 2500) * 0.4) * 100));
-            setAlertBanner(`Wingman Intercepted Pink Hunter! (${pctLabel}% Save +200)`);
+            setAlertBanner(`Wingman Intercepted! (${pctLabel}% Save +200)`);
             sfx.playDeflectSuccess();
           } else {
-            h.hitCooldown = 1.8;
-            curIntegrity = clamp(curIntegrity - 25, 0, 100);
-            bike.speed *= -0.55;
-            scene.remove(h.mesh);
-            hunterBikes.splice(i, 1);
-            spawnShatter(h.x, h.z, 0xff2a85);
-            setIntegrity(curIntegrity);
-            setAlertBanner(
-              curCopilots > 0
-                ? `Wingman Missed (${pctLabel}% Roll)! Pink Hunter Hit -25%!`
-                : "Pink Hunter Bike Hit! -25% Integrity!"
-            );
-            sfx.playDeflectFail();
-            if (curIntegrity <= 0) {
-              finishGame(false);
-            }
+            // Enter Slow-Motion Standoff Duel!
+            standoffActive = { hunterId: h.id, progress: 0 };
+            setStandoff({ hunterId: h.id, progress: 0 });
+            sfx.playAlert();
           }
         }
       }
@@ -937,15 +1080,14 @@ export default function AiProofWorld3D() {
         p.mesh.rotation.set(p.rx, 0, p.rz);
       }
 
-      // Low-angle Tron Chase Camera
       const camOffsetX = -Math.sin(bike.angle) * 14.0;
       const camOffsetZ = -Math.cos(bike.angle) * 14.0;
-      camera.position.x += (bike.x + camOffsetX - camera.position.x) * Math.min(1, dt * 5.5);
-      camera.position.y += (8.6 + bike.y * 0.5 - camera.position.y) * Math.min(1, dt * 5.5);
-      camera.position.z += (bike.z + camOffsetZ - camera.position.z) * Math.min(1, dt * 5.5);
+      camera.position.x += (bike.x + camOffsetX - camera.position.x) * Math.min(1, rawDt * 5.5);
+      camera.position.y += (8.6 + bike.y * 0.5 - camera.position.y) * Math.min(1, rawDt * 5.5);
+      camera.position.z += (bike.z + camOffsetZ - camera.position.z) * Math.min(1, rawDt * 5.5);
       camera.lookAt(bike.x + Math.sin(bike.angle) * 4.5, 1.8 + bike.y * 0.4, bike.z + Math.cos(bike.angle) * 4.5);
 
-      uiAcc += dt;
+      uiAcc += rawDt;
       if (uiAcc >= 0.12) {
         uiAcc = 0;
         setTimeLeft(Math.ceil(countdown));
@@ -956,7 +1098,6 @@ export default function AiProofWorld3D() {
           );
         }
 
-        // Tron Mini-Radar
         const rc = radarCanvasRef.current;
         if (rc) {
           const rctx = rc.getContext("2d");
@@ -1027,6 +1168,7 @@ export default function AiProofWorld3D() {
   const restartWithRole = (newRole: string) => {
     setRole(newRole);
     setRunEnded(null);
+    setStandoff(null);
     setBlueprint(null);
     setPosted(false);
     setScore(0);
@@ -1073,7 +1215,8 @@ export default function AiProofWorld3D() {
 
         <button
           onClick={() => setShowRoleModal(true)}
-          className="px-3.5 py-2 rounded-2xl bg-[#FF6B00] hover:bg-[#EA580C] text-white text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer"
+          style={{ backgroundColor: "#FF6B00", color: "#FFFFFF" }}
+          className="px-3.5 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer hover:opacity-90"
         >
           <Briefcase className="w-3.5 h-3.5" />
           <span>Switch Role / Job</span>
@@ -1123,9 +1266,37 @@ export default function AiProofWorld3D() {
       </div>
 
       {/* Live Alert Banner */}
-      {alertBanner && (
+      {alertBanner && !standoff && (
         <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 max-w-lg px-4 py-2.5 rounded-2xl bg-[#030712]/92 border border-pink-500/60 text-[#F8FAFC] text-xs font-semibold shadow-xl text-center">
           {alertBanner}
+        </div>
+      )}
+
+      {/* SLOW-MOTION STANDOFF TARGET RETICLE */}
+      {standoff && (
+        <div
+          onClick={fireStandoffShot}
+          className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-cyan-950/25 cursor-crosshair"
+        >
+          <div className="px-4 py-1.5 rounded-full bg-[#030712]/90 border border-[#00F0FF] text-xs font-bold text-[#00F0FF] mb-4 tracking-wider uppercase">
+            SLOW-MO STANDOFF! Click or Press SPACE in the Cyan Zone!
+          </div>
+          <div className="relative w-44 h-44 flex items-center justify-center">
+            {/* Sweet spot ring */}
+            <div
+              className="absolute rounded-full border-4 border-[#00F0FF] bg-[#00F0FF]/15"
+              style={{ width: 64, height: 64 }}
+            />
+            {/* Shrinking target lock ring */}
+            <div
+              className="absolute rounded-full border-4 border-[#FF2A85]"
+              style={{
+                width: Math.max(16, 172 * (1 - standoff.progress)),
+                height: Math.max(16, 172 * (1 - standoff.progress)),
+              }}
+            />
+            <Crosshair className="w-8 h-8 text-[#FF6B00]" />
+          </div>
         </div>
       )}
 
@@ -1133,7 +1304,7 @@ export default function AiProofWorld3D() {
       <div className="absolute bottom-4 left-16 z-20 flex flex-wrap items-center gap-2 max-w-[70vw]">
         <div className="px-3.5 py-2 rounded-2xl bg-[#030712]/88 border border-cyan-500/35 text-[#F8FAFC] text-xs font-medium backdrop-blur-sm">
           <strong>WASD / Arrows</strong> Ride Light-Cycle • <strong>Shift</strong> Boost •
-          Dodge Pink Hunters &amp; Evolve Monoliths
+          <strong>Space / Click</strong> in Slow-Mo Standoff!
         </div>
         <div className="hidden md:block px-3.5 py-2 rounded-2xl bg-[#030712]/88 border border-cyan-500/35 text-cyan-200 text-xs font-medium">
           {waveBrief}
@@ -1150,8 +1321,11 @@ export default function AiProofWorld3D() {
 
       {/* Role Selector Modal */}
       {showRoleModal && (
-        <div className="absolute inset-0 z-30 bg-black/75 flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-[#070B14] border border-cyan-500/40 text-[#F8FAFC] rounded-3xl p-6 shadow-2xl flex flex-col gap-4">
+        <div className="absolute inset-0 z-30 bg-black/80 flex items-center justify-center p-4">
+          <div
+            style={{ backgroundColor: "#070B14" }}
+            className="w-full max-w-md border border-cyan-500/40 text-[#F8FAFC] rounded-3xl p-6 shadow-2xl flex flex-col gap-4"
+          >
             <h3 className="text-lg font-bold">Choose or Type Your Real Role</h3>
             <div className="grid grid-cols-2 gap-2">
               {["CS Student", "Junior Frontend Dev", "Product Designer", "Data Analyst"].map((preset) => (
@@ -1183,7 +1357,8 @@ export default function AiProofWorld3D() {
               />
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-[#FF6B00] text-white text-xs font-bold cursor-pointer"
+                style={{ backgroundColor: "#FF6B00", color: "#FFFFFF" }}
+                className="px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
               >
                 Spawn
               </button>
@@ -1200,25 +1375,30 @@ export default function AiProofWorld3D() {
 
       {/* End-of-Run Personalized AI-Proof Blueprint */}
       {runEnded && (
-        <div className="absolute inset-0 z-30 bg-black/80 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg max-h-[88vh] overflow-y-auto bg-[#070B14] border border-cyan-500/40 text-[#F8FAFC] rounded-3xl p-6 shadow-2xl flex flex-col gap-4">
+        <div className="absolute inset-0 z-30 bg-black/85 flex items-center justify-center p-4">
+          <div
+            style={{ backgroundColor: "#070B14" }}
+            className="w-full max-w-lg max-h-[88vh] overflow-y-auto border border-cyan-500/40 text-[#F8FAFC] rounded-3xl p-6 shadow-2xl flex flex-col gap-4"
+          >
             <h2 className="text-xl font-bold">
-              {runEnded.survived
+              {runEnded.wonAllSix
+                ? `TOTAL VICTORY! All 6 Skills AI-Proofed (${role})`
+                : runEnded.survived
                 ? `Survived! AI-Proof Report: ${role}`
                 : `Overwhelmed by Pink Hunters: ${role}`}
             </h2>
             <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="bg-slate-900/90 border border-cyan-500/20 rounded-xl p-2.5">
+              <div className="bg-slate-900 border border-cyan-500/20 rounded-xl p-2.5">
                 <div className="text-[11px] text-slate-400">Score</div>
                 <div className="text-lg font-bold">{runEnded.score}</div>
               </div>
-              <div className="bg-slate-900/90 border border-cyan-500/20 rounded-xl p-2.5">
+              <div className="bg-slate-900 border border-cyan-500/20 rounded-xl p-2.5">
                 <div className="text-[11px] text-slate-400">Skills Evolved</div>
                 <div className="text-lg font-bold text-[#00F0FF]">
                   {runEnded.evolvedTasks.length}/6
                 </div>
               </div>
-              <div className="bg-slate-900/90 border border-cyan-500/20 rounded-xl p-2.5">
+              <div className="bg-slate-900 border border-cyan-500/20 rounded-xl p-2.5">
                 <div className="text-[11px] text-slate-400">Wingman Max</div>
                 <div className="text-lg font-bold text-[#FF6B00]">
                   {wingmanChancePct}%
@@ -1227,7 +1407,7 @@ export default function AiProofWorld3D() {
             </div>
 
             {blueprint ? (
-              <div className="bg-cyan-950/40 border border-cyan-500/40 rounded-2xl p-4 flex flex-col gap-2">
+              <div className="bg-cyan-950/60 border border-cyan-500/40 rounded-2xl p-4 flex flex-col gap-2">
                 <div className="text-xs font-bold text-cyan-300">
                   {blueprint.headline}
                 </div>
@@ -1255,7 +1435,8 @@ export default function AiProofWorld3D() {
                 />
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-[#00F0FF] text-slate-950 text-sm font-bold cursor-pointer"
+                  style={{ backgroundColor: "#00F0FF", color: "#030712" }}
+                  className="px-4 py-2 rounded-xl text-sm font-bold cursor-pointer"
                 >
                   Post Score
                 </button>
@@ -1280,7 +1461,8 @@ export default function AiProofWorld3D() {
 
             <button
               onClick={() => restartWithRole(role)}
-              className="w-full py-2.5 rounded-xl bg-[#FF6B00] hover:bg-[#EA580C] text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+              style={{ backgroundColor: "#FF6B00", color: "#FFFFFF" }}
+              className="w-full py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer hover:opacity-90"
             >
               <RotateCcw className="w-4 h-4" />
               Ride Again
