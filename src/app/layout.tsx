@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "NotLarp.works — 3D Forensic City",
+  title: "AI-PROOF — Survive the Automation Wave | notlarp.works",
   description:
-    "Drive a 3D Audit Rover through a sunlit tech city, scan GitHub repos & live URLs in real time, and expose vaporware.",
+    "Turn any job or major into a 3D campus survival game: dodge Rogue Automation Drones, collect Human-Edge Cores, and recruit AI Co-Pilot Wingmen.",
 };
 
 export default function RootLayout({
@@ -28,7 +28,7 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full bg-[#F6D5AE] text-[#1E1B18] flex flex-col">
+      <body className="min-h-full bg-[#F4D2A8] text-[#1E1B18] flex flex-col">
         {children}
       </body>
     </html>

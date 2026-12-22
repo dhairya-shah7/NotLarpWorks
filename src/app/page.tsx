@@ -1,7 +1,7 @@
 "use client";
 
-import CityWorld3D from "@/components/CityWorld3D";
+import AiProofWorld3D from "@/components/AiProofWorld3D";
 
 export default function HomePage() {
-  return <CityWorld3D />;
+  return <AiProofWorld3D />;
 }
