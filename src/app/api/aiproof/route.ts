@@ -162,7 +162,9 @@ Return ONLY JSON:
       "category": "boilerplate" | "analysis" | "creative" | "systems",
       "vulnerability": "high" | "medium" | "low",
       "aiThreatNote": "short 1-line threat note (max 85 chars)",
-      "humanUpgrade": "short 2-3 word human-edge skill (max 36 chars)"
+      "humanUpgrade": "short 2-3 word human-edge skill (max 36 chars)",
+      "trapChoice": "losing 'compete with AI by hand' choice (max 65 chars)",
+      "smartChoice": "winning 'human judgment + AI co-pilot' choice (max 65 chars)"
     }
   ]
 }

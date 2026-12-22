@@ -424,6 +424,13 @@ export default function AiProofWorld3D() {
   } | null>(null);
   const standoffActionRef = useRef<((shotSuccess: boolean, hunterId: number) => void) | null>(null);
 
+  // 2-Choice Real-Life Tactical Pivot State!
+  const [pivotPrompt, setPivotPrompt] = useState<{
+    station: StationRuntime;
+    options: Array<{ label: string; isSmart: boolean }>;
+  } | null>(null);
+  const pivotResolveRef = useRef<((isSmart: boolean) => void) | null>(null);
+
   const [runEnded, setRunEnded] = useState<{
     survived: boolean;
     wonAllSix: boolean;
@@ -680,6 +687,8 @@ export default function AiProofWorld3D() {
     let modelDropTimer = 2.5;
     let ended = false;
     let hunterIdSeq = 1;
+    let pivotCooldown = 0;
+    let pivotOpen = false;
 
     // Slow-Mo Standoff runtime
     let standoffActive: { hunterId: number; progress: number } | null = null;
@@ -799,8 +808,71 @@ export default function AiProofWorld3D() {
       });
     };
 
+    pivotResolveRef.current = (isSmart: boolean) => {
+      const target = stations.find((st) => st.status !== "evolved" && Math.hypot(bike.x - st.x, bike.z - (st.z + (st.z < 0 ? 7.2 : -7.2))) < 6.0);
+      pivotOpen = false;
+      pivotCooldown = 2.2;
+      setPivotPrompt(null);
+
+      if (!target) return;
+
+      if (isSmart) {
+        curCores = Math.max(0, curCores - 1);
+        target.status = "evolved";
+        curEvolved += 1;
+        curScore += 450;
+        sfx.playDeflectSuccess();
+
+        target.neonMat.color.setHex(0x00f0ff);
+        target.edgeMat.color.setHex(0x00f0ff);
+        spawnShockwave(target.x, target.z, 0x00f0ff);
+
+        if (copilots.length === 0) {
+          const wingman = createWingmanDrone();
+          scene.add(wingman);
+          copilots.push(wingman);
+          curCopilots = 1;
+        }
+
+        const pct = Math.round(Math.min(0.5, 0.1 + (curScore / 2500) * 0.4) * 100);
+        setCoresHeld(curCores);
+        setEvolvedCount(curEvolved);
+        setWingmanChancePct(pct);
+        setScore(curScore);
+
+        if (curEvolved >= 6) {
+          for (let k = hunterBikes.length - 1; k >= 0; k--) {
+            destroyHunter(k, 0x00f0ff);
+          }
+          setAlertBanner("ALL 6 SKILLS EVOLVED! All Pink Hunters Shattered!");
+          setTimeout(() => finishGame(true, true), 900);
+        } else {
+          setAlertBanner(`Smart Pivot! "${target.def.taskName}" → ${target.def.humanUpgrade} (Wingman: ${pct}%)`);
+        }
+      } else {
+        bike.boost = Math.max(0, bike.boost - 20);
+        curScore = Math.max(0, curScore - 50);
+        setScore(curScore);
+        sfx.playDeflectFail();
+        setAlertBanner(`Out-typing AI fails! ${target.def.aiThreatNote}`);
+      }
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (document.activeElement?.tagName === "INPUT") return;
+      if (pivotOpen) {
+        if (e.key === "1" || e.key === "2") {
+          e.preventDefault();
+          const idx = e.key === "1" ? 0 : 1;
+          setPivotPrompt((cur) => {
+            if (cur && cur.options[idx]) {
+              pivotResolveRef.current?.(cur.options[idx].isSmart);
+            }
+            return null;
+          });
+        }
+        return;
+      }
       if (standoffActive && e.code === "Space") {
         e.preventDefault();
         const hit = standoffActive.progress >= 0.42 && standoffActive.progress <= 0.85;
@@ -838,8 +910,14 @@ export default function AiProofWorld3D() {
       const rawDt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
+      if (pivotOpen) {
+        composer.render();
+        return;
+      }
+
       // Slow-Motion Time Scale during Standoff!
       const dt = standoffActive ? rawDt * 0.12 : rawDt;
+      pivotCooldown = Math.max(0, pivotCooldown - rawDt);
 
       if (standoffActive && !ended) {
         standoffActive.progress += rawDt * 0.65;
@@ -971,47 +1049,35 @@ export default function AiProofWorld3D() {
         }
       }
 
-      // Station Evolution + 6/6 Instant Victory Shatter!
+      // Station Evolution -> Trigger 2-Choice Real-Life Tactical Pivot!
       for (const s of stations) {
         const padZ = s.z + (s.z < 0 ? 7.2 : -7.2);
         if (
           s.status !== "evolved" &&
           curCores > 0 &&
+          pivotCooldown <= 0 &&
+          !pivotOpen &&
+          !standoffActive &&
           Math.hypot(bike.x - s.x, bike.z - padZ) < 4.5
         ) {
-          curCores -= 1;
-          s.status = "evolved";
-          curEvolved += 1;
-          curScore += 450;
-          sfx.playDeflectSuccess();
-
-          s.neonMat.color.setHex(0x00f0ff);
-          s.edgeMat.color.setHex(0x00f0ff);
-          spawnShockwave(s.x, s.z, 0x00f0ff);
-
-          if (copilots.length === 0) {
-            const wingman = createWingmanDrone();
-            scene.add(wingman);
-            copilots.push(wingman);
-            curCopilots = 1;
-          }
-
-          const pct = Math.round(Math.min(0.5, 0.1 + (curScore / 2500) * 0.4) * 100);
-          setCoresHeld(curCores);
-          setEvolvedCount(curEvolved);
-          setWingmanChancePct(pct);
-          setScore(curScore);
-
-          // If all 6 evolved -> Destroy ALL Pink Hunters & Win!
-          if (curEvolved >= 6) {
-            for (let k = hunterBikes.length - 1; k >= 0; k--) {
-              destroyHunter(k, 0x00f0ff);
-            }
-            setAlertBanner("ALL 6 SKILLS EVOLVED! All Pink Hunters Shattered!");
-            setTimeout(() => finishGame(true, true), 900);
-          } else {
-            setAlertBanner(`Evolved "${s.def.taskName}"! Wingman Save: ${pct}%`);
-          }
+          pivotOpen = true;
+          sfx.playAlert();
+          const trapLabel =
+            s.def.trapChoice || `Grind ${s.def.taskName} faster manually`;
+          const smartLabel =
+            s.def.smartChoice || `Own ${s.def.humanUpgrade} + use AI as co-pilot`;
+          const opts =
+            Math.random() < 0.5
+              ? [
+                  { label: trapLabel, isSmart: false },
+                  { label: smartLabel, isSmart: true },
+                ]
+              : [
+                  { label: smartLabel, isSmart: true },
+                  { label: trapLabel, isSmart: false },
+                ];
+          setPivotPrompt({ station: s, options: opts });
+          break;
         }
       }
 
@@ -1269,6 +1335,38 @@ export default function AiProofWorld3D() {
       {alertBanner && !standoff && (
         <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 max-w-lg px-4 py-2.5 rounded-2xl bg-[#030712]/92 border border-pink-500/60 text-[#F8FAFC] text-xs font-semibold shadow-xl text-center">
           {alertBanner}
+        </div>
+      )}
+
+      {/* 2-CHOICE REAL-LIFE TACTICAL PIVOT MODAL */}
+      {pivotPrompt && (
+        <div className="absolute inset-0 z-30 bg-black/70 flex items-center justify-center p-4">
+          <div
+            style={{ backgroundColor: "#070B14" }}
+            className="w-full max-w-md border-2 border-[#00F0FF] text-[#F8FAFC] rounded-3xl p-6 shadow-2xl flex flex-col gap-3"
+          >
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#FFAA00]">
+              Real-Life Skill Pivot • {pivotPrompt.station.def.taskName}
+            </div>
+            <p className="text-xs text-slate-300 bg-slate-900 rounded-xl p-3">
+              {pivotPrompt.station.def.aiThreatNote}
+            </p>
+            <div className="text-xs font-semibold text-[#00F0FF]">
+              How do you stay irreplaceable? (Press 1 or 2)
+            </div>
+            <div className="flex flex-col gap-2">
+              {pivotPrompt.options.map((opt, idx) => (
+                <button
+                  key={idx}
+                  onClick={() => pivotResolveRef.current?.(opt.isSmart)}
+                  className="text-left px-4 py-3 rounded-xl bg-slate-900 border border-cyan-500/35 hover:border-[#00F0FF] hover:bg-slate-800 text-xs font-semibold text-white cursor-pointer transition-colors"
+                >
+                  <span className="text-[#FF6B00] font-bold mr-2">{idx + 1}.</span>
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 

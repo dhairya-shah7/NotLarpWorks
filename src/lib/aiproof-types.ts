@@ -7,6 +7,8 @@ export const RoleStationSchema = z.object({
   vulnerability: z.enum(["high", "medium", "low"]),
   aiThreatNote: z.string().min(4).max(90),
   humanUpgrade: z.string().min(3).max(48),
+  trapChoice: z.string().min(4).max(75).optional(),
+  smartChoice: z.string().min(4).max(75).optional(),
 });
 
 export const RoleCityResponseSchema = z.object({
