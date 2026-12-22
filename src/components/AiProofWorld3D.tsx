@@ -1539,8 +1539,8 @@ export default function AiProofWorld3D() {
           onClick={fireStandoffShot}
           className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-cyan-950/25 cursor-crosshair"
         >
-          <div className="px-4 py-1.5 rounded-full bg-[#030712]/90 border border-[#00F0FF] text-xs font-bold text-[#00F0FF] mb-4 tracking-wider uppercase">
-            SLOW-MO STANDOFF! Click or Press SPACE in the Cyan Zone!
+          <div className="px-5 py-2 rounded-full bg-[#FF6B00] border-2 border-[#00F0FF] text-sm font-black text-white mb-4 tracking-wider uppercase shadow-[0_0_25px_rgba(255,107,0,0.7)] animate-pulse">
+            TAP SPACE (or Click) TO ATTACK THE BIKE!
           </div>
           <div className="relative w-44 h-44 flex items-center justify-center">
             {/* Sweet spot ring */}
