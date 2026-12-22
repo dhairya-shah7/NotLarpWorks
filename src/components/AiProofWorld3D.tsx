@@ -2,7 +2,9 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import {
   Briefcase,
   Cpu,
@@ -30,17 +32,19 @@ interface StationRuntime {
   z: number;
   group: THREE.Group;
   padMesh: THREE.Mesh;
-  beaconMesh: THREE.Mesh;
-  windowMat: THREE.MeshStandardMaterial;
+  holoRing: THREE.Mesh;
+  neonMat: THREE.MeshBasicMaterial;
+  edgeMat: THREE.LineBasicMaterial;
   status: "vulnerable" | "automated" | "evolved";
 }
 
-interface RogueAgent {
+interface HunterBike {
   mesh: THREE.Group;
+  wheels: THREE.Mesh[];
   x: number;
   z: number;
+  angle: number;
   speed: number;
-  phase: number;
   hitCooldown: number;
 }
 
@@ -82,19 +86,19 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-function createMetropolisRoadTexture(): THREE.CanvasTexture {
+function createTronGridTexture(): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 1024;
   c.height = 1024;
   const ctx = c.getContext("2d")!;
 
-  // Clean Light-Cyber Ice/Silver Grid Floor (Mirror's Edge + Tron)
-  ctx.fillStyle = "#E8F1F8";
+  // Deep pitch-black cyber floor
+  ctx.fillStyle = "#030712";
   ctx.fillRect(0, 0, 1024, 1024);
 
-  // Crisp cyan Tron circuit grid lines
-  ctx.strokeStyle = "rgba(14, 165, 233, 0.22)";
-  ctx.lineWidth = 2;
+  // Fine cyan sub-grid
+  ctx.strokeStyle = "rgba(0, 240, 255, 0.14)";
+  ctx.lineWidth = 1.5;
   for (let i = 0; i <= 1024; i += 32) {
     ctx.beginPath();
     ctx.moveTo(i, 0);
@@ -104,60 +108,54 @@ function createMetropolisRoadTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // Sleek slate-silver avenues with glowing cyan curbs
-  ctx.fillStyle = "#CBD5E1";
-  ctx.fillRect(452, 0, 120, 1024);
-  ctx.fillRect(0, 452, 1024, 120);
-  ctx.fillRect(220, 80, 76, 864);
-  ctx.fillRect(728, 80, 76, 864);
-  ctx.fillRect(80, 220, 864, 76);
-  ctx.fillRect(80, 728, 864, 76);
-
-  // Glowing cyan Tron lane dividers
-  ctx.fillStyle = "#0284C7";
-  for (let i = 18; i < 1024; i += 48) {
-    if (i > 445 && i < 579) continue;
-    ctx.fillRect(509, i, 5, 24);
-    ctx.fillRect(i, 509, 24, 5);
+  // Major glowing Tron highways
+  ctx.strokeStyle = "rgba(0, 240, 255, 0.55)";
+  ctx.lineWidth = 4;
+  for (const pos of [128, 256, 512, 768, 896]) {
+    ctx.beginPath();
+    ctx.moveTo(pos, 0);
+    ctx.lineTo(pos, 1024);
+    ctx.moveTo(0, pos);
+    ctx.lineTo(1024, pos);
+    ctx.stroke();
   }
-
-  ctx.strokeStyle = "#0EA5E9";
-  ctx.lineWidth = 6;
-  ctx.strokeRect(80, 80, 864, 864);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
   tex.anisotropy = 8;
   return tex;
 }
 
-function createSignTexture(title: string, sub: string): THREE.CanvasTexture {
+function createNeonSignTexture(title: string, sub: string): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 512;
   c.height = 160;
   const ctx = c.getContext("2d")!;
 
-  ctx.fillStyle = "#090D14";
+  ctx.fillStyle = "#030712";
   ctx.fillRect(0, 0, 512, 160);
-  ctx.strokeStyle = "#38BDF8";
+  ctx.strokeStyle = "#00F0FF";
   ctx.lineWidth = 6;
   ctx.strokeRect(6, 6, 500, 148);
 
-  ctx.fillStyle = "#F8FAFC";
+  ctx.fillStyle = "#FFFFFF";
   ctx.font = "bold 32px system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.fillText(title.slice(0, 24), 256, 68);
 
-  ctx.fillStyle = "#4ADE80";
+  ctx.fillStyle = "#00F0FF";
   ctx.font = "600 20px system-ui, sans-serif";
-  ctx.fillText(`UPGRADE → ${sub.slice(0, 26)}`, 256, 118);
+  ctx.fillText(`→ ${sub.slice(0, 28)}`, 256, 118);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-function buildSkyscraperStation(
+function buildTronMonolith(
   def: RoleStationDef,
   x: number,
   z: number
@@ -165,100 +163,63 @@ function buildSkyscraperStation(
   const group = new THREE.Group();
   group.position.set(x, 0, z);
 
-  // Clean white-titanium podium
+  // Obsidian stepped circuit base
+  const baseGeo = new THREE.BoxGeometry(9.2, 0.8, 9.2);
   const base = new THREE.Mesh(
-    new THREE.BoxGeometry(9.2, 1.0, 9.2),
-    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.25 })
+    baseGeo,
+    new THREE.MeshStandardMaterial({ color: 0x090f1d, roughness: 0.3, metalness: 0.8 })
   );
-  base.position.y = 0.5;
-  base.receiveShadow = true;
-  base.castShadow = true;
+  base.position.y = 0.4;
   group.add(base);
 
-  // Sleek Light-Cyber Glass Tower with Tron Edge Wireframe
-  const height = 13 + (Math.abs(x + z) % 3) * 3.5;
-  const towerGeo = new THREE.BoxGeometry(6.8, height, 6.8);
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0xffaa00 });
+  const neonMat = new THREE.MeshBasicMaterial({ color: 0xffaa00 });
+
+  // Sleek dark obsidian monolith with glowing Tron edge lines
+  const height = 14 + (Math.abs(x + z) % 3) * 3.5;
+  const bodyGeo = new THREE.BoxGeometry(6.4, height, 6.4);
   const body = new THREE.Mesh(
-    towerGeo,
-    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.2 })
+    bodyGeo,
+    new THREE.MeshStandardMaterial({ color: 0x050a14, roughness: 0.2, metalness: 0.85 })
   );
-  body.position.y = height / 2 + 1.0;
-  body.castShadow = true;
-  body.receiveShadow = true;
+  body.position.y = height / 2 + 0.8;
+  const bodyEdges = new THREE.LineSegments(new THREE.EdgesGeometry(bodyGeo), edgeMat);
+  bodyEdges.position.copy(body.position);
+  group.add(body, bodyEdges);
 
-  const edges = new THREE.LineSegments(
-    new THREE.EdgesGeometry(towerGeo),
-    new THREE.LineBasicMaterial({ color: 0x0284c7 })
-  );
-  edges.position.copy(body.position);
-  group.add(body, edges);
-
-  // Glass curtain-wall window strips
-  const windowMat = new THREE.MeshStandardMaterial({
-    color: 0xf59e0b,
-    emissive: 0xd97706,
-    emissiveIntensity: 0.65,
-    roughness: 0.15,
-    metalness: 0.4,
-  });
-
-  const floors = Math.floor(height / 2.0);
-  for (let row = 0; row < floors; row++) {
-    for (let col = -1; col <= 1; col++) {
-      const win = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.18), windowMat);
-      win.position.set(col * 1.9, 2.5 + row * 1.95, 3.42);
-      group.add(win);
-    }
+  // Glowing horizontal neon circuit bands on all 4 sides
+  for (let row = 0; row < 4; row++) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(6.55, 0.16, 6.55), neonMat);
+    strip.position.y = 2.8 + row * 3.0;
+    group.add(strip);
   }
 
-  // Rooftop mechanical unit + antenna spire
-  const mech = new THREE.Mesh(
-    new THREE.BoxGeometry(4.2, 1.2, 4.2),
-    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6, metalness: 0.4 })
+  // Floating rotating holographic ring at summit
+  const holoRing = new THREE.Mesh(
+    new THREE.TorusGeometry(2.6, 0.1, 10, 36),
+    neonMat
   );
-  mech.position.y = height + 1.6;
-  group.add(mech);
+  holoRing.rotation.x = Math.PI / 2;
+  holoRing.position.y = height + 2.4;
+  group.add(holoRing);
 
-  const spire = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.08, 0.16, 4.5, 8),
-    new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8 })
-  );
-  spire.position.y = height + 4.2;
-  group.add(spire);
-
-  const beaconMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.55, 16, 16),
-    new THREE.MeshStandardMaterial({
-      color: 0xf59e0b,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 1.5,
-    })
-  );
-  beaconMesh.position.y = height + 6.5;
-  group.add(beaconMesh);
-
-  // Digital Billboard Sign
-  const signTex = createSignTexture(def.taskName, def.humanUpgrade);
+  // Holographic Digital Signboard
+  const signTex = createNeonSignTexture(def.taskName, def.humanUpgrade);
   const sign = new THREE.Mesh(
-    new THREE.BoxGeometry(6.6, 2.0, 0.25),
-    new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.3 })
+    new THREE.BoxGeometry(6.4, 2.0, 0.2),
+    new THREE.MeshBasicMaterial({ map: signTex })
   );
-  sign.position.set(0, 8.2, 3.55);
+  sign.position.set(0, 7.6, 3.38);
   group.add(sign);
 
-  // Glowing Upgrade Zone Pad
-  const padZ = z < 0 ? 7.4 : -7.4;
+  // Glowing Upgrade Pad
+  const padZ = z < 0 ? 7.2 : -7.2;
   const padMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(3.0, 3.2, 0.16, 32),
-    new THREE.MeshStandardMaterial({
-      color: 0xf59e0b,
-      emissive: 0xd97706,
-      emissiveIntensity: 0.6,
-      roughness: 0.3,
-    })
+    new THREE.TorusGeometry(2.8, 0.16, 12, 36),
+    neonMat
   );
-  padMesh.position.set(0, 0.08, padZ);
-  padMesh.receiveShadow = true;
+  padMesh.rotation.x = Math.PI / 2;
+  padMesh.position.set(0, 0.12, padZ);
   group.add(padMesh);
 
   return {
@@ -267,124 +228,91 @@ function buildSkyscraperStation(
     z,
     group,
     padMesh,
-    beaconMesh,
-    windowMat,
+    holoRing,
+    neonMat,
+    edgeMat,
     status: "vulnerable",
   };
 }
 
-function createInterceptorRover(): {
+function createTronLightCycle(colorHex: number): {
   group: THREE.Group;
   wheels: THREE.Mesh[];
-  radar: THREE.Group;
 } {
   const group = new THREE.Group();
+  const darkBodyMat = new THREE.MeshStandardMaterial({
+    color: 0x070b14,
+    roughness: 0.2,
+    metalness: 0.9,
+  });
+  const neonMat = new THREE.MeshBasicMaterial({ color: colorHex });
 
-  // Sharp angular cyber-interceptor body
-  const chassis = new THREE.Mesh(
-    new THREE.BoxGeometry(1.85, 0.58, 3.2),
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.65 })
-  );
-  chassis.position.y = 0.62;
-  chassis.castShadow = true;
-  group.add(chassis);
+  // Sleek low-slung Light-Cycle spine
+  const spine = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.58, 2.85), darkBodyMat);
+  spine.position.y = 0.68;
+  group.add(spine);
 
-  // Sloped armored canopy
-  const cabin = new THREE.Mesh(
-    new THREE.BoxGeometry(1.38, 0.52, 1.55),
-    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.85 })
-  );
-  cabin.position.set(0, 1.12, -0.2);
-  cabin.castShadow = true;
-  group.add(cabin);
+  // Curved rider canopy / cowl
+  const cowl = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.44, 1.35), darkBodyMat);
+  cowl.position.set(0, 1.05, -0.05);
+  cowl.rotation.x = 0.18;
+  group.add(cowl);
 
-  // Cyan LED lightbar on front
-  const lightbar = new THREE.Mesh(
-    new THREE.BoxGeometry(1.5, 0.14, 0.14),
-    new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x38bdf8,
-      emissiveIntensity: 1.8,
-    })
-  );
-  lightbar.position.set(0, 0.66, 1.6);
-  group.add(lightbar);
+  // Glowing side neon rails
+  const railL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 2.6), neonMat);
+  railL.position.set(-0.37, 0.72, 0);
+  const railR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 2.6), neonMat);
+  railR.position.set(0.37, 0.72, 0);
+  const crest = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 1.5), neonMat);
+  crest.position.set(0, 1.28, -0.05);
+  crest.rotation.x = 0.18;
+  group.add(railL, railR, crest);
 
-  // Tail light strip
-  const tailbar = new THREE.Mesh(
-    new THREE.BoxGeometry(1.5, 0.12, 0.12),
-    new THREE.MeshStandardMaterial({
-      color: 0xef4444,
-      emissive: 0xef4444,
-      emissiveIntensity: 1.5,
-    })
-  );
-  tailbar.position.set(0, 0.68, -1.6);
-  group.add(tailbar);
+  // 2 Giant Glowing Hubless Tron Wheels (front +Z, rear -Z)
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x0b101b, roughness: 0.4, metalness: 0.8 });
+  const wheelOuterGeo = new THREE.CylinderGeometry(0.56, 0.56, 0.36, 24);
+  wheelOuterGeo.rotateZ(Math.PI / 2);
+  const neonRimGeo = new THREE.TorusGeometry(0.52, 0.065, 10, 28);
+  neonRimGeo.rotateY(Math.PI / 2);
 
-  // Rotating roof scanner
-  const radar = new THREE.Group();
-  radar.position.set(0, 1.55, -0.25);
-  const bar = new THREE.Mesh(
-    new THREE.BoxGeometry(0.95, 0.12, 0.2),
-    new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.9 })
-  );
-  radar.add(bar);
-  group.add(radar);
-
-  const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.34, 20);
-  wheelGeo.rotateZ(Math.PI / 2);
-  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x090d14, roughness: 0.85 });
   const wheels: THREE.Mesh[] = [];
-  for (const [wx, wy, wz] of [
-    [-1.02, 0.42, 1.05],
-    [1.02, 0.42, 1.05],
-    [-1.02, 0.42, -1.05],
-    [1.02, 0.42, -1.05],
-  ]) {
-    const w = new THREE.Mesh(wheelGeo, wheelMat);
-    w.position.set(wx, wy, wz);
-    w.castShadow = true;
-    group.add(w);
-    wheels.push(w);
+  for (const wz of [1.15, -1.15]) {
+    const tire = new THREE.Mesh(wheelOuterGeo, tireMat);
+    tire.position.set(0, 0.56, wz);
+    const rimL = new THREE.Mesh(neonRimGeo, neonMat);
+    rimL.position.set(-0.19, 0.56, wz);
+    const rimR = new THREE.Mesh(neonRimGeo, neonMat);
+    rimR.position.set(0.19, 0.56, wz);
+    group.add(tire, rimL, rimR);
+    wheels.push(tire);
   }
 
-  return { group, wheels, radar };
+  return { group, wheels };
 }
 
-function createHunterAgentMesh(isCopilot: boolean): THREE.Group {
+function createWingmanDrone(): THREE.Group {
   const g = new THREE.Group();
-  const color = isCopilot ? 0x10b981 : 0xef4444;
-
-  // Sharp angular diamond interceptor drone
+  const cyanMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
   const core = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.68, 0),
-    new THREE.MeshStandardMaterial({
-      color,
-      emissive: color,
-      emissiveIntensity: 0.85,
-      metalness: 0.6,
-      roughness: 0.2,
-    })
+    new THREE.OctahedronGeometry(0.45, 0),
+    cyanMat
   );
-  core.castShadow = true;
-
-  const wing = new THREE.Mesh(
-    new THREE.BoxGeometry(1.75, 0.1, 0.45),
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.3 })
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.85, 0.06, 8, 24),
+    cyanMat
   );
-
-  g.add(core, wing);
+  ring.rotation.x = Math.PI / 2;
+  g.add(core, ring);
   return g;
 }
 
 const STATION_COORDS = [
-  { x: -30, z: -30 },
-  { x: 30, z: -30 },
-  { x: -30, z: 30 },
-  { x: 30, z: 30 },
-  { x: -72, z: -30 },
-  { x: 72, z: -30 },
+  { x: -32, z: -32 },
+  { x: 32, z: -32 },
+  { x: -32, z: 32 },
+  { x: 32, z: 32 },
+  { x: -74, z: -32 },
+  { x: 74, z: -32 },
 ];
 
 export default function AiProofWorld3D() {
@@ -397,7 +325,7 @@ export default function AiProofWorld3D() {
   const [runId, setRunId] = useState(1);
 
   const [waveBrief, setWaveBrief] = useState(
-    "Collect Green Cores → Rescue & Evolve Towers → Scale Wingman Save Chance (10% → 50%)!"
+    "Ride the Orange Light-Cycle • Dodge Pink Hunter Bikes • Evolve Towers!"
   );
   const [score, setScore] = useState(0);
   const [integrity, setIntegrity] = useState(100);
@@ -448,137 +376,112 @@ export default function AiProofWorld3D() {
     let disposed = false;
     let rafId = 0;
 
-    // 1. Light Cyber-Tron Scene
+    // 1. Pitch-Black Tron Scene + Selective Neon Bloom
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xdbeafe);
-    scene.fog = new THREE.Fog(0xdbeafe, 75, 200);
+    scene.background = new THREE.Color(0x030712);
+    scene.fog = new THREE.FogExp2(0x030712, 0.0085);
 
     const camera = new THREE.PerspectiveCamera(
-      50,
+      54,
       container.clientWidth / container.clientHeight,
       0.1,
-      280
+      300
     );
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.92;
+    renderer.toneMappingExposure = 1.05;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.38;
+    const renderTarget = new THREE.WebGLRenderTarget(
+      container.clientWidth,
+      container.clientHeight,
+      { type: THREE.HalfFloatType }
+    );
+    const composer = new EffectComposer(renderer, renderTarget);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloom = new UnrealBloomPass(
+      new THREE.Vector2(container.clientWidth, container.clientHeight),
+      0.48,
+      0.4,
+      0.85
+    );
+    composer.addPass(bloom);
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x93c5fd, 0.72);
-    scene.add(hemi);
+    scene.add(new THREE.AmbientLight(0x38bdf8, 0.45));
+    const dirLight = new THREE.DirectionalLight(0xe0f2fe, 0.9);
+    dirLight.position.set(40, 60, 30);
+    scene.add(dirLight);
 
-    const sun = new THREE.DirectionalLight(0xffffff, 1.1);
-    sun.position.set(48, 72, 40);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.near = 5;
-    sun.shadow.camera.far = 200;
-    const sd = 85;
-    sun.shadow.camera.left = -sd;
-    sun.shadow.camera.right = sd;
-    sun.shadow.camera.top = sd;
-    sun.shadow.camera.bottom = -sd;
-    sun.shadow.bias = -0.0005;
-    scene.add(sun);
-
-    // 2. Vast 220x220 Metropolis Ground + Background Skyscraper Ring
-    const roadTex = createMetropolisRoadTexture();
+    // 2. Vast 240x240 Tron Cyber Grid Floor
+    const gridTex = createTronGridTexture();
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(220, 220),
-      new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.8, metalness: 0.15 })
+      new THREE.PlaneGeometry(240, 240),
+      new THREE.MeshBasicMaterial({ map: gridTex })
     );
     ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
     scene.add(ground);
 
-    // Light-Cyber Skyline Perimeter Towers with Tron Edge Outlines
-    const bgMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.2 });
-    const bgEdgeMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 });
-    for (let i = 0; i < 28; i++) {
-      const ang = (i / 28) * Math.PI * 2;
-      const dist = 108 + (i % 3) * 14;
-      const h = 18 + (i % 6) * 6;
-      const tGeo = new THREE.BoxGeometry(10 + (i % 3) * 3, h, 10 + (i % 2) * 3);
-      const tower = new THREE.Mesh(tGeo, bgMat);
-      tower.position.set(Math.cos(ang) * dist, h / 2, Math.sin(ang) * dist);
-      const tEdge = new THREE.LineSegments(new THREE.EdgesGeometry(tGeo), bgEdgeMat);
-      tEdge.position.copy(tower.position);
-      scene.add(tower, tEdge);
-    }
-
-    // 6 Steel Jump Ramps across the avenues
-    const ramps = [
-      { x: 0, z: -18, rotY: Math.PI },
-      { x: 0, z: 18, rotY: 0 },
-      { x: -18, z: 0, rotY: -Math.PI / 2 },
-      { x: 18, z: 0, rotY: Math.PI / 2 },
-      { x: -48, z: 0, rotY: -Math.PI / 2 },
-      { x: 48, z: 0, rotY: Math.PI / 2 },
-    ];
-    const rampMat = new THREE.MeshStandardMaterial({
-      color: 0xf59e0b,
-      roughness: 0.35,
-      metalness: 0.4,
-    });
-    for (const r of ramps) {
-      const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.35, 7.5), rampMat);
-      rampMesh.position.set(r.x, 0.72, r.z);
-      rampMesh.rotation.y = r.rotY;
-      rampMesh.rotateX(-0.22);
-      rampMesh.castShadow = true;
-      rampMesh.receiveShadow = true;
-      scene.add(rampMesh);
-    }
-
-    // Industrial Streetlamps
-    for (const [lx, lz] of [
-      [-11, -36], [11, -36], [-11, 36], [11, 36],
-      [-36, -11], [36, -11], [-36, 11], [36, 11],
-      [-60, -11], [60, -11], [-60, 11], [60, 11],
-    ]) {
-      const pole = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.14, 0.2, 6.2, 10),
-        new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7 })
+    // Glowing Tron Skyline Monoliths around horizon (with neon edge wireframes!)
+    const skylineBodyMat = new THREE.MeshBasicMaterial({ color: 0x040812 });
+    const skylineEdgeCyan = new THREE.LineBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.42 });
+    const skylineEdgePink = new THREE.LineBasicMaterial({ color: 0xff2a85, transparent: true, opacity: 0.35 });
+    for (let i = 0; i < 24; i++) {
+      const ang = (i / 24) * Math.PI * 2;
+      const dist = 118 + (i % 3) * 14;
+      const h = 22 + (i % 5) * 8;
+      const geo = new THREE.BoxGeometry(10, h, 10);
+      const mesh = new THREE.Mesh(geo, skylineBodyMat);
+      mesh.position.set(Math.cos(ang) * dist, h / 2, Math.sin(ang) * dist);
+      const edge = new THREE.LineSegments(
+        new THREE.EdgesGeometry(geo),
+        i % 3 === 0 ? skylineEdgePink : skylineEdgeCyan
       );
-      pole.position.set(lx, 3.1, lz);
-      pole.castShadow = true;
-      const bulb = new THREE.Mesh(
-        new THREE.BoxGeometry(0.7, 0.22, 0.4),
-        new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 1.6 })
-      );
-      bulb.position.set(lx, 6.25, lz);
-      scene.add(pole, bulb);
+      edge.position.copy(mesh.position);
+      scene.add(mesh, edge);
     }
 
-    // 3. Human-Edge Cores across the vast map
+    // 3 Randomly Scattered Neon Energy Ramps across the map (never clustered in center!)
+    const ramps: Array<{ x: number; z: number; rotY: number }> = [];
+    const rampMat = new THREE.MeshBasicMaterial({ color: 0xff6b00, transparent: true, opacity: 0.85 });
+    const rampEdgeMat = new THREE.LineBasicMaterial({ color: 0x00f0ff });
+    for (let i = 0; i < 3; i++) {
+      const ang = (i / 3) * Math.PI * 2 + Math.random() * 1.1;
+      const dist = 36 + Math.random() * 44; // outer/mid grid, away from center
+      const rx = Math.round(Math.cos(ang) * dist);
+      const rz = Math.round(Math.sin(ang) * dist);
+      const rotY = Math.random() * Math.PI * 2;
+
+      const rGeo = new THREE.BoxGeometry(5.5, 0.32, 7.5);
+      const rMesh = new THREE.Mesh(rGeo, rampMat);
+      rMesh.position.set(rx, 0.72, rz);
+      rMesh.rotation.y = rotY;
+      rMesh.rotateX(-0.22);
+
+      const rEdge = new THREE.LineSegments(new THREE.EdgesGeometry(rGeo), rampEdgeMat);
+      rEdge.position.copy(rMesh.position);
+      rEdge.rotation.copy(rMesh.rotation);
+      scene.add(rMesh, rEdge);
+      ramps.push({ x: rx, z: rz, rotY });
+    }
+
+    // 3. Human-Edge Cores (Glowing Emerald Crystals)
     const cores: HumanCore[] = [];
     for (const [cx, cz] of [
-      [0, -40], [0, 40], [-44, 0], [44, 0], [-56, 36], [56, 36], [-56, -54], [56, -54],
+      [0, -44], [0, 44], [-48, 0], [48, 0], [-58, 38], [58, 38], [-58, -56], [58, -56],
     ]) {
       const cg = new THREE.Group();
       const gem = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.85, 0),
-        new THREE.MeshStandardMaterial({
-          color: 0x10b981,
-          emissive: 0x10b981,
-          emissiveIntensity: 0.9,
-          roughness: 0.15,
-        })
+        new THREE.OctahedronGeometry(0.95, 0),
+        new THREE.MeshBasicMaterial({ color: 0x10b981 })
       );
-      gem.position.y = 1.2;
+      gem.position.y = 1.3;
       const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(1.3, 0.08, 8, 24),
-        new THREE.MeshBasicMaterial({ color: 0x34d399 })
+        new THREE.TorusGeometry(1.4, 0.08, 8, 24),
+        new THREE.MeshBasicMaterial({ color: 0x00f0ff })
       );
       ring.rotation.x = Math.PI / 2;
       ring.position.y = 0.08;
@@ -588,13 +491,13 @@ export default function AiProofWorld3D() {
       cores.push({ mesh: cg, x: cx, z: cz, active: true, respawnTimer: 0, phase: cx });
     }
 
-    // Sky-Beam
+    // Pink Sky-Beam for Model Drops
     const skyBeam = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.0, 2.8, 52, 20, 1, true),
+      new THREE.CylinderGeometry(2.0, 2.8, 60, 20, 1, true),
       new THREE.MeshBasicMaterial({
-        color: 0xef4444,
+        color: 0xff2a85,
         transparent: true,
-        opacity: 0.5,
+        opacity: 0.55,
         side: THREE.DoubleSide,
       })
     );
@@ -602,44 +505,42 @@ export default function AiProofWorld3D() {
     scene.add(skyBeam);
     let skyBeamTimer = 0;
 
-    // 4. Interceptor Rover + Orbiting Co-Pilot Wingmen
-    const rover = createInterceptorRover();
-    rover.group.position.set(0, 0, 28);
-    scene.add(rover.group);
+    // 4. Player Orange Tron Light-Cycle + Glowing Orange Light Ribbon Trail
+    const playerBike = createTronLightCycle(0xff6b00);
+    playerBike.group.position.set(0, 0, 28);
+    scene.add(playerBike.group);
 
-    // Tron Light-Cycle Ribbon Trail behind Rover
-    const TRAIL_LEN = 36;
+    const TRAIL_LEN = 42;
     const trailPts: THREE.Vector3[] = Array.from(
       { length: TRAIL_LEN },
-      () => new THREE.Vector3(0, 0.35, 28)
+      () => new THREE.Vector3(0, 0.55, 28)
     );
     const trailGeo = new THREE.BufferGeometry().setFromPoints(trailPts);
     const trailLine = new THREE.Line(
       trailGeo,
-      new THREE.LineBasicMaterial({ color: 0x0ea5e9, linewidth: 2 })
+      new THREE.LineBasicMaterial({ color: 0xff6b00 })
     );
     scene.add(trailLine);
 
     const copilots: THREE.Group[] = [];
-    const rogueAgents: RogueAgent[] = [];
+    const hunterBikes: HunterBike[] = [];
     const shockwaves: Shockwave[] = [];
     const props: PhysicsProp[] = [];
     const stations: StationRuntime[] = [];
 
     const spawnShatter = (x: number, z: number, colorHex: number) => {
       const geo = new THREE.BoxGeometry(0.75, 0.75, 0.75);
-      const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.4 });
+      const mat = new THREE.MeshBasicMaterial({ color: colorHex });
       for (let i = 0; i < 8; i++) {
         const ang = (i / 8) * Math.PI * 2 + Math.random() * 0.3;
-        const spd = 7 + Math.random() * 9;
+        const spd = 8 + Math.random() * 9;
         const m = new THREE.Mesh(geo, mat);
-        m.position.set(x, 1.8, z);
-        m.castShadow = true;
+        m.position.set(x, 1.4, z);
         scene.add(m);
         props.push({
           mesh: m,
           x,
-          y: 1.8,
+          y: 1.4,
           z,
           vx: Math.cos(ang) * spd,
           vy: 5 + Math.random() * 6,
@@ -662,7 +563,6 @@ export default function AiProofWorld3D() {
       shockwaves.push({ mesh: m, life: 1.0 });
     };
 
-    // Load Role Stations from /api/aiproof
     (async () => {
       let data: RoleCityResponse;
       try {
@@ -680,13 +580,13 @@ export default function AiProofWorld3D() {
       setWaveBrief(data.waveBrief);
       data.stations.forEach((st, idx) => {
         const c = STATION_COORDS[idx % STATION_COORDS.length];
-        const runtime = buildSkyscraperStation(st, c.x, c.z);
+        const runtime = buildTronMonolith(st, c.x, c.z);
         scene.add(runtime.group);
         stations.push(runtime);
       });
     })();
 
-    const car = { x: 0, y: 0, z: 28, vy: 0, angle: Math.PI, speed: 0, boost: 100 };
+    const bike = { x: 0, y: 0, z: 28, vy: 0, angle: Math.PI, speed: 0, boost: 100 };
     const keys = new Set<string>();
     let curScore = 0;
     let curIntegrity = 100;
@@ -694,7 +594,7 @@ export default function AiProofWorld3D() {
     let curEvolved = 0;
     let curCopilots = 0;
     let countdown = 90;
-    let modelDropTimer = 2.5; // fast first attack!
+    let modelDropTimer = 2.5;
     let ended = false;
 
     const finishGame = (survived: boolean) => {
@@ -741,32 +641,31 @@ export default function AiProofWorld3D() {
           : stations[0];
       if (!target) return;
 
-      // Corrupt/Automate vulnerable tower visually!
       if (target.status === "vulnerable") {
         target.status = "automated";
-        target.windowMat.color.setHex(0xef4444);
-        target.windowMat.emissive.setHex(0x991b1b);
-        (target.beaconMesh.material as THREE.MeshStandardMaterial).color.setHex(0xef4444);
-        (target.beaconMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0xdc2626);
-        (target.padMesh.material as THREE.MeshStandardMaterial).color.setHex(0xef4444);
+        target.neonMat.color.setHex(0xff2a85);
+        target.edgeMat.color.setHex(0xff2a85);
       }
 
-      skyBeam.position.set(target.x, 26, target.z);
+      skyBeam.position.set(target.x, 30, target.z);
       skyBeam.visible = true;
       skyBeamTimer = 1.4;
       sfx.playAlert();
-      setAlertBanner(`AUTOMATED! "${target.def.taskName}" struck — AI Hunter launched!`);
+      setAlertBanner(`CORRUPTED! "${target.def.taskName}" spawned a Pink Hunter Bike!`);
 
-      // Spawn FAST Hunter Agent (15.5..20 speed)
-      const droneMesh = createHunterAgentMesh(false);
-      droneMesh.position.set(target.x, 1.6, target.z + (target.z < 0 ? 5.5 : -5.5));
-      scene.add(droneMesh);
-      rogueAgents.push({
-        mesh: droneMesh,
-        x: droneMesh.position.x,
-        z: droneMesh.position.z,
-        speed: 15.5 + Math.random() * 4.5,
-        phase: Math.random() * 6,
+      // Spawn FAST Pink Neon Hunter Bike!
+      const hBike = createTronLightCycle(0xff2a85);
+      const sx = target.x;
+      const sz = target.z + (target.z < 0 ? 6.0 : -6.0);
+      hBike.group.position.set(sx, 0, sz);
+      scene.add(hBike.group);
+      hunterBikes.push({
+        mesh: hBike.group,
+        wheels: hBike.wheels,
+        x: sx,
+        z: sz,
+        angle: 0,
+        speed: 17.5 + Math.random() * 4.5,
         hitCooldown: 0,
       });
     };
@@ -789,6 +688,7 @@ export default function AiProofWorld3D() {
       camera.aspect = container.clientWidth / container.clientHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(container.clientWidth, container.clientHeight);
+      composer.setSize(container.clientWidth, container.clientHeight);
     };
     window.addEventListener("resize", onResize);
 
@@ -806,7 +706,7 @@ export default function AiProofWorld3D() {
         countdown = Math.max(0, countdown - dt);
         modelDropTimer -= dt;
         if (modelDropTimer <= 0 && stations.length > 0) {
-          modelDropTimer = 9.5; // fast wave cadence!
+          modelDropTimer = 9.0;
           triggerModelDrop();
         }
         if (countdown <= 0) {
@@ -819,96 +719,101 @@ export default function AiProofWorld3D() {
         if (skyBeamTimer <= 0) skyBeam.visible = false;
       }
 
-      // Rover Controls (fast, responsive cyber-interceptor)
-      const boosting = keys.has("shift") && car.boost > 1;
-      if (boosting) car.boost = Math.max(0, car.boost - 28 * dt);
-      else car.boost = Math.min(100, car.boost + 12 * dt);
+      // Orange Light-Cycle Driving + Boost + Random Ramps
+      const boosting = keys.has("shift") && bike.boost > 1;
+      if (boosting) bike.boost = Math.max(0, bike.boost - 28 * dt);
+      else bike.boost = Math.min(100, bike.boost + 12 * dt);
 
-      const accel = boosting ? 42 : 28;
-      const maxSpeed = boosting ? 36 : 23;
+      const accel = boosting ? 44 : 30;
+      const maxSpeed = boosting ? 38 : 25;
 
       if (keys.has("w") || keys.has("arrowup")) {
-        car.speed = Math.min(maxSpeed, car.speed + accel * dt);
+        bike.speed = Math.min(maxSpeed, bike.speed + accel * dt);
       } else if (keys.has("s") || keys.has("arrowdown")) {
-        car.speed = Math.max(-maxSpeed * 0.55, car.speed - accel * dt);
+        bike.speed = Math.max(-maxSpeed * 0.5, bike.speed - accel * dt);
       } else {
-        car.speed *= Math.pow(0.04, dt);
+        bike.speed *= Math.pow(0.04, dt);
       }
 
       const steerInput =
         (keys.has("a") || keys.has("arrowleft") ? 1 : 0) -
         (keys.has("d") || keys.has("arrowright") ? 1 : 0);
 
-      if (Math.abs(car.speed) > 0.3) {
-        car.angle += steerInput * 2.7 * dt * (car.speed >= 0 ? 1 : -1);
+      if (Math.abs(bike.speed) > 0.3) {
+        bike.angle += steerInput * 2.8 * dt * (bike.speed >= 0 ? 1 : -1);
       }
 
-      const nx = clamp(car.x + Math.sin(car.angle) * car.speed * dt, -98, 98);
-      const nz = clamp(car.z + Math.cos(car.angle) * car.speed * dt, -98, 98);
+      const nx = clamp(bike.x + Math.sin(bike.angle) * bike.speed * dt, -108, 108);
+      const nz = clamp(bike.z + Math.cos(bike.angle) * bike.speed * dt, -108, 108);
 
       let blocked = false;
       for (const s of stations) {
-        if (Math.abs(nx - s.x) < 5.0 && Math.abs(nz - s.z) < 5.0) {
+        if (Math.abs(nx - s.x) < 4.9 && Math.abs(nz - s.z) < 4.9) {
           blocked = true;
-          car.speed *= -0.35;
+          bike.speed *= -0.35;
           break;
         }
       }
       if (!blocked) {
-        car.x = nx;
-        car.z = nz;
+        bike.x = nx;
+        bike.z = nz;
       }
 
+      // Random Ramps Launch
       for (const r of ramps) {
-        if (Math.abs(car.x - r.x) < 2.8 && Math.abs(car.z - r.z) < 3.6 && car.y <= 0.1 && Math.abs(car.speed) > 8) {
-          car.vy = Math.min(13, Math.abs(car.speed) * 0.5);
+        if (Math.abs(bike.x - r.x) < 3.0 && Math.abs(bike.z - r.z) < 3.8 && bike.y <= 0.1 && Math.abs(bike.speed) > 8) {
+          bike.vy = Math.min(13.5, Math.abs(bike.speed) * 0.5);
           sfx.playChaiGrab();
         }
       }
-      if (car.y > 0 || car.vy > 0) {
-        car.y += car.vy * dt;
-        car.vy -= 24 * dt;
-        if (car.y <= 0) {
-          car.y = 0;
-          car.vy = 0;
+      if (bike.y > 0 || bike.vy > 0) {
+        bike.y += bike.vy * dt;
+        bike.vy -= 24 * dt;
+        if (bike.y <= 0) {
+          bike.y = 0;
+          bike.vy = 0;
         }
       }
 
-      rover.group.position.set(car.x, car.y, car.z);
-      rover.group.rotation.y = car.angle;
-      rover.group.rotation.x = car.y > 0 ? -car.vy * 0.035 : 0;
-      rover.radar.rotation.y += dt * 4;
-      for (const w of rover.wheels) w.rotation.x += car.speed * dt * 1.8;
+      playerBike.group.position.set(bike.x, bike.y, bike.z);
+      playerBike.group.rotation.y = bike.angle;
+      // Lean bike into turns like Tron!
+      playerBike.group.rotation.z = -steerInput * Math.min(0.28, Math.abs(bike.speed) * 0.012);
+      playerBike.group.rotation.x = bike.y > 0 ? -bike.vy * 0.035 : 0;
+      for (const w of playerBike.wheels) w.rotation.x += bike.speed * dt * 1.8;
 
-      // Update Tron Light-Cycle Trail
       trailPts.pop();
-      trailPts.unshift(new THREE.Vector3(car.x, car.y + 0.35, car.z));
+      trailPts.unshift(new THREE.Vector3(bike.x, bike.y + 0.55, bike.z));
       trailGeo.setFromPoints(trailPts);
 
-      // Orbiting Co-Pilot Wingmen
+      // Orbiting Single Cyan Wingman
       copilots.forEach((cp, idx) => {
-        const ang = now * 0.0032 + (idx / copilots.length) * Math.PI * 2;
+        const ang = now * 0.0034 + idx;
         cp.position.set(
-          car.x + Math.cos(ang) * 3.4,
-          2.3 + Math.sin(now * 0.005 + idx) * 0.25,
-          car.z + Math.sin(ang) * 3.4
+          bike.x + Math.cos(ang) * 3.4,
+          2.2 + Math.sin(now * 0.005) * 0.25,
+          bike.z + Math.sin(ang) * 3.4
         );
         cp.rotation.y = -ang;
       });
 
-      // Human-Edge Cores Pickup
+      for (const s of stations) {
+        s.holoRing.rotation.z += dt * 1.4;
+      }
+
+      // Human-Edge Cores
       for (const c of cores) {
         c.phase += dt * 3;
         if (c.active) {
           c.mesh.rotation.y += dt * 2.4;
           c.mesh.position.y = Math.sin(c.phase) * 0.28;
-          if (Math.hypot(car.x - c.x, car.z - c.z) < 2.5) {
+          if (Math.hypot(bike.x - c.x, bike.z - c.z) < 2.6) {
             c.active = false;
             c.mesh.visible = false;
             c.respawnTimer = 9;
             curCores += 1;
             curScore += 100;
-            car.boost = Math.min(100, car.boost + 35);
+            bike.boost = Math.min(100, bike.boost + 35);
             sfx.playChaiGrab();
             setCoresHeld(curCores);
             setScore(curScore);
@@ -922,13 +827,13 @@ export default function AiProofWorld3D() {
         }
       }
 
-      // Station Evolution (Single Wingman + 10%->50% scaling save chance)
+      // Station Evolution (Single Wingman + 10%->50% save chance)
       for (const s of stations) {
-        const padZ = s.z + (s.z < 0 ? 7.4 : -7.4);
+        const padZ = s.z + (s.z < 0 ? 7.2 : -7.2);
         if (
           s.status !== "evolved" &&
           curCores > 0 &&
-          Math.hypot(car.x - s.x, car.z - padZ) < 4.5
+          Math.hypot(bike.x - s.x, bike.z - padZ) < 4.5
         ) {
           curCores -= 1;
           s.status = "evolved";
@@ -936,17 +841,12 @@ export default function AiProofWorld3D() {
           curScore += 450;
           sfx.playDeflectSuccess();
 
-          s.windowMat.color.setHex(0x22c55e);
-          s.windowMat.emissive.setHex(0x16a34a);
-          (s.beaconMesh.material as THREE.MeshStandardMaterial).color.setHex(0x22c55e);
-          (s.beaconMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0x16a34a);
-          (s.padMesh.material as THREE.MeshStandardMaterial).color.setHex(0x22c55e);
+          s.neonMat.color.setHex(0x00f0ff);
+          s.edgeMat.color.setHex(0x00f0ff);
+          spawnShockwave(s.x, s.z, 0x00f0ff);
 
-          spawnShockwave(s.x, s.z, 0x10b981);
-
-          // Recruit 1 Wingman only (on first evolution)
           if (copilots.length === 0) {
-            const wingman = createHunterAgentMesh(true);
+            const wingman = createWingmanDrone();
             scene.add(wingman);
             copilots.push(wingman);
             curCopilots = 1;
@@ -957,54 +857,53 @@ export default function AiProofWorld3D() {
           setEvolvedCount(curEvolved);
           setWingmanChancePct(pct);
           setScore(curScore);
-          setAlertBanner(
-            `Evolved "${s.def.taskName}" → ${s.def.humanUpgrade}! Wingman Save: ${pct}%`
-          );
+          setAlertBanner(`Evolved "${s.def.taskName}"! Wingman Save: ${pct}%`);
         }
       }
 
-      // FAST Attacking AI Hunter Agents + Dynamic 10%-50% Wingman Save!
-      for (let i = rogueAgents.length - 1; i >= 0; i--) {
-        const d = rogueAgents[i];
-        d.phase += dt * 5;
-        d.hitCooldown = Math.max(0, d.hitCooldown - dt);
+      // Fast Pink Neon Hunter Bikes + 10%->50% Wingman Intercept!
+      for (let i = hunterBikes.length - 1; i >= 0; i--) {
+        const h = hunterBikes[i];
+        h.hitCooldown = Math.max(0, h.hitCooldown - dt);
 
-        const dx = car.x - d.x;
-        const dz = car.z - d.z;
+        const dx = bike.x - h.x;
+        const dz = bike.z - h.z;
         const dist = Math.hypot(dx, dz) || 1;
-        d.x += (dx / dist) * d.speed * dt;
-        d.z += (dz / dist) * d.speed * dt;
-        d.mesh.position.set(d.x, 1.5 + Math.sin(d.phase) * 0.35, d.z);
-        d.mesh.rotation.y = Math.atan2(dx, dz);
+        h.x += (dx / dist) * h.speed * dt;
+        h.z += (dz / dist) * h.speed * dt;
+        h.angle = Math.atan2(dx, dz);
+        h.mesh.position.set(h.x, 0, h.z);
+        h.mesh.rotation.y = h.angle;
+        for (const w of h.wheels) w.rotation.x += h.speed * dt * 1.8;
 
-        if (dist < 2.6 && d.hitCooldown <= 0 && !ended) {
+        if (dist < 2.6 && h.hitCooldown <= 0 && !ended) {
           const saveProb =
             curCopilots > 0 ? Math.min(0.5, 0.1 + (curScore / 2500) * 0.4) : 0;
           const pctLabel = Math.round(saveProb * 100);
           const wingmanSaved = curCopilots > 0 && Math.random() < saveProb;
 
           if (wingmanSaved) {
-            scene.remove(d.mesh);
-            rogueAgents.splice(i, 1);
-            spawnShatter(d.x, d.z, 0x10b981);
-            spawnShockwave(d.x, d.z, 0x38bdf8);
+            scene.remove(h.mesh);
+            hunterBikes.splice(i, 1);
+            spawnShatter(h.x, h.z, 0x00f0ff);
+            spawnShockwave(h.x, h.z, 0x00f0ff);
             curScore += 200;
             setScore(curScore);
             setWingmanChancePct(Math.round(Math.min(0.5, 0.1 + (curScore / 2500) * 0.4) * 100));
-            setAlertBanner(`Wingman Intercepted! (${pctLabel}% Save Triggered +200)`);
+            setAlertBanner(`Wingman Intercepted Pink Hunter! (${pctLabel}% Save +200)`);
             sfx.playDeflectSuccess();
           } else {
-            d.hitCooldown = 1.8;
+            h.hitCooldown = 1.8;
             curIntegrity = clamp(curIntegrity - 25, 0, 100);
-            car.speed *= -0.55;
-            scene.remove(d.mesh);
-            rogueAgents.splice(i, 1);
-            spawnShatter(d.x, d.z, 0xef4444);
+            bike.speed *= -0.55;
+            scene.remove(h.mesh);
+            hunterBikes.splice(i, 1);
+            spawnShatter(h.x, h.z, 0xff2a85);
             setIntegrity(curIntegrity);
             setAlertBanner(
               curCopilots > 0
-                ? `Wingman Missed (${pctLabel}% Roll)! Hunter Hit -25% Integrity!`
-                : "AI Hunter Hit! -25% Integrity!"
+                ? `Wingman Missed (${pctLabel}% Roll)! Pink Hunter Hit -25%!`
+                : "Pink Hunter Bike Hit! -25% Integrity!"
             );
             sfx.playDeflectFail();
             if (curIntegrity <= 0) {
@@ -1038,38 +937,36 @@ export default function AiProofWorld3D() {
         p.mesh.rotation.set(p.rx, 0, p.rz);
       }
 
-      // Low-angle Cyber Chase Camera
-      const camOffsetX = -Math.sin(car.angle) * 14.5;
-      const camOffsetZ = -Math.cos(car.angle) * 14.5;
-      camera.position.x += (car.x + camOffsetX - camera.position.x) * Math.min(1, dt * 5.2);
-      camera.position.y += (9.5 + car.y * 0.5 - camera.position.y) * Math.min(1, dt * 5.2);
-      camera.position.z += (car.z + camOffsetZ - camera.position.z) * Math.min(1, dt * 5.2);
-      camera.lookAt(car.x + Math.sin(car.angle) * 4, 2.0 + car.y * 0.4, car.z + Math.cos(car.angle) * 4);
+      // Low-angle Tron Chase Camera
+      const camOffsetX = -Math.sin(bike.angle) * 14.0;
+      const camOffsetZ = -Math.cos(bike.angle) * 14.0;
+      camera.position.x += (bike.x + camOffsetX - camera.position.x) * Math.min(1, dt * 5.5);
+      camera.position.y += (8.6 + bike.y * 0.5 - camera.position.y) * Math.min(1, dt * 5.5);
+      camera.position.z += (bike.z + camOffsetZ - camera.position.z) * Math.min(1, dt * 5.5);
+      camera.lookAt(bike.x + Math.sin(bike.angle) * 4.5, 1.8 + bike.y * 0.4, bike.z + Math.cos(bike.angle) * 4.5);
 
       uiAcc += dt;
       if (uiAcc >= 0.12) {
         uiAcc = 0;
         setTimeLeft(Math.ceil(countdown));
-        setBoostFuel(Math.round(car.boost));
+        setBoostFuel(Math.round(bike.boost));
         if (curCopilots > 0) {
           setWingmanChancePct(
             Math.round(Math.min(0.5, 0.1 + (curScore / 2500) * 0.4) * 100)
           );
         }
 
-        // Draw Live Tron Mini-Radar
+        // Tron Mini-Radar
         const rc = radarCanvasRef.current;
         if (rc) {
           const rctx = rc.getContext("2d");
           if (rctx) {
             const S = 136;
-            const toMap = (v: number) => ((v + 110) / 220) * S;
+            const toMap = (v: number) => ((v + 120) / 240) * S;
             rctx.clearRect(0, 0, S, S);
-            rctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+            rctx.fillStyle = "rgba(3, 7, 18, 0.92)";
             rctx.fillRect(0, 0, S, S);
-
-            // Grid crosshairs
-            rctx.strokeStyle = "rgba(56, 189, 248, 0.18)";
+            rctx.strokeStyle = "rgba(0, 240, 255, 0.22)";
             rctx.lineWidth = 1;
             rctx.beginPath();
             rctx.moveTo(S / 2, 0);
@@ -1078,7 +975,6 @@ export default function AiProofWorld3D() {
             rctx.lineTo(S, S / 2);
             rctx.stroke();
 
-            // Cores (emerald dots)
             for (const c of cores) {
               if (!c.active) continue;
               rctx.fillStyle = "#10B981";
@@ -1087,35 +983,32 @@ export default function AiProofWorld3D() {
               rctx.fill();
             }
 
-            // Stations (squares)
             for (const s of stations) {
               rctx.fillStyle =
                 s.status === "evolved"
-                  ? "#22C55E"
+                  ? "#00F0FF"
                   : s.status === "automated"
-                  ? "#EF4444"
-                  : "#F59E0B";
+                  ? "#FF2A85"
+                  : "#FFAA00";
               rctx.fillRect(toMap(s.x) - 3.5, toMap(s.z) - 3.5, 7, 7);
             }
 
-            // Fast AI Hunters (pulsing red)
-            rctx.fillStyle = "#F87171";
-            for (const d of rogueAgents) {
+            rctx.fillStyle = "#FF2A85";
+            for (const h of hunterBikes) {
               rctx.beginPath();
-              rctx.arc(toMap(d.x), toMap(d.z), 3, 0, Math.PI * 2);
+              rctx.arc(toMap(h.x), toMap(h.z), 3.2, 0, Math.PI * 2);
               rctx.fill();
             }
 
-            // Player Rover (bright cyan)
-            rctx.fillStyle = "#38BDF8";
+            rctx.fillStyle = "#FF6B00";
             rctx.beginPath();
-            rctx.arc(toMap(car.x), toMap(car.z), 4, 0, Math.PI * 2);
+            rctx.arc(toMap(bike.x), toMap(bike.z), 4.2, 0, Math.PI * 2);
             rctx.fill();
           }
         }
       }
 
-      renderer.render(scene, camera);
+      composer.render();
     };
 
     rafId = requestAnimationFrame(animate);
@@ -1126,7 +1019,7 @@ export default function AiProofWorld3D() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("resize", onResize);
-      pmrem.dispose();
+      composer.dispose();
       renderer.dispose();
     };
   }, [role, runId]);
@@ -1168,19 +1061,19 @@ export default function AiProofWorld3D() {
   };
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden select-none bg-[#DBEAFE]">
+    <div className="relative w-screen h-screen overflow-hidden select-none bg-[#030712]">
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
       {/* Top-Left Brand + Role Selector */}
       <div className="absolute top-4 left-4 z-20 flex items-center gap-2 flex-wrap">
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[#090D14]/90 text-[#F8FAFC] border border-slate-700/70 backdrop-blur-sm shadow-md">
-          <ShieldCheck className="w-4 h-4 text-[#4ADE80]" />
+        <div className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[#030712]/90 text-[#F8FAFC] border border-cyan-500/40 backdrop-blur-sm shadow-md">
+          <ShieldCheck className="w-4 h-4 text-[#00F0FF]" />
           <span className="text-xs font-bold">AI-PROOF • {role}</span>
         </div>
 
         <button
           onClick={() => setShowRoleModal(true)}
-          className="px-3.5 py-2 rounded-2xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer"
+          className="px-3.5 py-2 rounded-2xl bg-[#FF6B00] hover:bg-[#EA580C] text-white text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer"
         >
           <Briefcase className="w-3.5 h-3.5" />
           <span>Switch Role / Job</span>
@@ -1189,32 +1082,32 @@ export default function AiProofWorld3D() {
 
       {/* Top-Right Stats */}
       <div className="absolute top-4 right-4 z-20 flex items-center gap-2 flex-wrap">
-        <div className="px-3 py-2 rounded-2xl bg-[#090D14]/90 border border-slate-700/70 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
-          <Heart className="w-3.5 h-3.5 text-[#EF4444]" />
+        <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
+          <Heart className="w-3.5 h-3.5 text-[#FF2A85]" />
           <span>{integrity}%</span>
         </div>
-        <div className="px-3 py-2 rounded-2xl bg-[#090D14]/90 border border-slate-700/70 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
-          <Timer className="w-3.5 h-3.5 text-[#F59E0B]" />
+        <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
+          <Timer className="w-3.5 h-3.5 text-[#FFAA00]" />
           <span>{timeLeft}s</span>
         </div>
-        <div className="px-3 py-2 rounded-2xl bg-[#090D14]/90 border border-slate-700/70 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
+        <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
           <Sparkles className="w-3.5 h-3.5 text-[#10B981]" />
           <span>Cores: {coresHeld}</span>
         </div>
-        <div className="px-3 py-2 rounded-2xl bg-[#090D14]/90 border border-slate-700/70 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
-          <Cpu className="w-3.5 h-3.5 text-[#38BDF8]" />
+        <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
+          <Cpu className="w-3.5 h-3.5 text-[#00F0FF]" />
           <span>Wingman Save: {wingmanChancePct}%</span>
         </div>
-        <div className="px-3 py-2 rounded-2xl bg-[#090D14]/90 border border-slate-700/70 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
-          <Flame className="w-3.5 h-3.5 text-[#4ADE80]" />
+        <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
+          <Flame className="w-3.5 h-3.5 text-[#00F0FF]" />
           <span>{evolvedCount}/6</span>
         </div>
-        <div className="px-3 py-2 rounded-2xl bg-[#090D14]/90 border border-slate-700/70 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
-          <Zap className="w-3.5 h-3.5 text-[#FACC15]" />
+        <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
+          <Zap className="w-3.5 h-3.5 text-[#FF6B00]" />
           <span>{boostFuel}%</span>
         </div>
-        <div className="px-3 py-2 rounded-2xl bg-[#090D14]/90 border border-slate-700/70 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
-          <Trophy className="w-3.5 h-3.5 text-[#F59E0B]" />
+        <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
+          <Trophy className="w-3.5 h-3.5 text-[#FFAA00]" />
           <span>{score}</span>
         </div>
         <button
@@ -1223,7 +1116,7 @@ export default function AiProofWorld3D() {
             sfx.muted = next;
             setMuted(next);
           }}
-          className="p-2 rounded-2xl bg-[#090D14]/90 border border-slate-700/70 text-[#F8FAFC] shadow-sm cursor-pointer"
+          className="p-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-[#F8FAFC] shadow-sm cursor-pointer"
         >
           {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
         </button>
@@ -1231,41 +1124,41 @@ export default function AiProofWorld3D() {
 
       {/* Live Alert Banner */}
       {alertBanner && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 max-w-lg px-4 py-2.5 rounded-2xl bg-[#090D14]/92 border border-slate-700 text-[#F8FAFC] text-xs font-semibold shadow-xl text-center">
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 max-w-lg px-4 py-2.5 rounded-2xl bg-[#030712]/92 border border-pink-500/60 text-[#F8FAFC] text-xs font-semibold shadow-xl text-center">
           {alertBanner}
         </div>
       )}
 
       {/* Brief & Controls Footer */}
       <div className="absolute bottom-4 left-16 z-20 flex flex-wrap items-center gap-2 max-w-[70vw]">
-        <div className="px-3.5 py-2 rounded-2xl bg-[#090D14]/88 border border-slate-700/70 text-[#F8FAFC] text-xs font-medium backdrop-blur-sm">
-          <strong>WASD / Arrows</strong> Drive • <strong>Shift</strong> Boost •
-          Grab Green Cores → Evolve Towers (Wingman: 10%→50%)
+        <div className="px-3.5 py-2 rounded-2xl bg-[#030712]/88 border border-cyan-500/35 text-[#F8FAFC] text-xs font-medium backdrop-blur-sm">
+          <strong>WASD / Arrows</strong> Ride Light-Cycle • <strong>Shift</strong> Boost •
+          Dodge Pink Hunters &amp; Evolve Monoliths
         </div>
-        <div className="hidden md:block px-3.5 py-2 rounded-2xl bg-[#090D14]/88 border border-slate-700/70 text-slate-300 text-xs font-medium">
+        <div className="hidden md:block px-3.5 py-2 rounded-2xl bg-[#030712]/88 border border-cyan-500/35 text-cyan-200 text-xs font-medium">
           {waveBrief}
         </div>
       </div>
 
       {/* Live Tron Mini-Radar */}
-      <div className="absolute bottom-4 right-4 z-20 rounded-2xl overflow-hidden border-2 border-[#38BDF8]/60 shadow-xl bg-[#0F172A]">
+      <div className="absolute bottom-4 right-4 z-20 rounded-2xl overflow-hidden border-2 border-[#00F0FF]/70 shadow-xl bg-[#030712]">
         <canvas ref={radarCanvasRef} width={136} height={136} className="block" />
-        <div className="text-[9px] font-mono text-center text-sky-300 bg-[#090D14] py-0.5 tracking-wider">
-          RADAR • 220m
+        <div className="text-[9px] font-mono text-center text-[#00F0FF] bg-[#030712] py-0.5 tracking-wider">
+          TRON RADAR • 240m
         </div>
       </div>
 
       {/* Role Selector Modal */}
       {showRoleModal && (
-        <div className="absolute inset-0 z-30 bg-black/60 flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-[#111827] border border-slate-700 text-[#F8FAFC] rounded-3xl p-6 shadow-2xl flex flex-col gap-4">
+        <div className="absolute inset-0 z-30 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-[#070B14] border border-cyan-500/40 text-[#F8FAFC] rounded-3xl p-6 shadow-2xl flex flex-col gap-4">
             <h3 className="text-lg font-bold">Choose or Type Your Real Role</h3>
             <div className="grid grid-cols-2 gap-2">
               {["CS Student", "Junior Frontend Dev", "Product Designer", "Data Analyst"].map((preset) => (
                 <button
                   key={preset}
                   onClick={() => restartWithRole(preset)}
-                  className="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-[#2563EB] text-xs font-bold transition-colors cursor-pointer"
+                  className="px-3 py-2.5 rounded-xl bg-slate-900 border border-cyan-500/25 hover:bg-[#FF6B00] hover:border-[#FF6B00] text-xs font-bold transition-colors cursor-pointer"
                 >
                   {preset}
                 </button>
@@ -1286,11 +1179,11 @@ export default function AiProofWorld3D() {
                 onChange={(e) => setCustomRoleInput(e.target.value)}
                 placeholder="Or type any role (e.g. Video Editor)..."
                 maxLength={50}
-                className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white"
+                className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-cyan-500/30 text-sm text-white"
               />
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-bold cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-[#FF6B00] text-white text-xs font-bold cursor-pointer"
               >
                 Spawn
               </button>
@@ -1307,35 +1200,35 @@ export default function AiProofWorld3D() {
 
       {/* End-of-Run Personalized AI-Proof Blueprint */}
       {runEnded && (
-        <div className="absolute inset-0 z-30 bg-black/70 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg max-h-[88vh] overflow-y-auto bg-[#111827] border border-slate-700 text-[#F8FAFC] rounded-3xl p-6 shadow-2xl flex flex-col gap-4">
+        <div className="absolute inset-0 z-30 bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg max-h-[88vh] overflow-y-auto bg-[#070B14] border border-cyan-500/40 text-[#F8FAFC] rounded-3xl p-6 shadow-2xl flex flex-col gap-4">
             <h2 className="text-xl font-bold">
               {runEnded.survived
                 ? `Survived! AI-Proof Report: ${role}`
-                : `Overwhelmed by AI Hunters: ${role}`}
+                : `Overwhelmed by Pink Hunters: ${role}`}
             </h2>
             <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="bg-slate-800/80 rounded-xl p-2.5">
+              <div className="bg-slate-900/90 border border-cyan-500/20 rounded-xl p-2.5">
                 <div className="text-[11px] text-slate-400">Score</div>
                 <div className="text-lg font-bold">{runEnded.score}</div>
               </div>
-              <div className="bg-slate-800/80 rounded-xl p-2.5">
+              <div className="bg-slate-900/90 border border-cyan-500/20 rounded-xl p-2.5">
                 <div className="text-[11px] text-slate-400">Skills Evolved</div>
-                <div className="text-lg font-bold text-[#4ADE80]">
+                <div className="text-lg font-bold text-[#00F0FF]">
                   {runEnded.evolvedTasks.length}/6
                 </div>
               </div>
-              <div className="bg-slate-800/80 rounded-xl p-2.5">
-                <div className="text-[11px] text-slate-400">AI Wingmen</div>
-                <div className="text-lg font-bold text-[#38BDF8]">
-                  {runEnded.copilotsCount}
+              <div className="bg-slate-900/90 border border-cyan-500/20 rounded-xl p-2.5">
+                <div className="text-[11px] text-slate-400">Wingman Max</div>
+                <div className="text-lg font-bold text-[#FF6B00]">
+                  {wingmanChancePct}%
                 </div>
               </div>
             </div>
 
             {blueprint ? (
-              <div className="bg-emerald-950/60 border border-emerald-700/70 rounded-2xl p-4 flex flex-col gap-2">
-                <div className="text-xs font-bold text-emerald-300">
+              <div className="bg-cyan-950/40 border border-cyan-500/40 rounded-2xl p-4 flex flex-col gap-2">
+                <div className="text-xs font-bold text-cyan-300">
                   {blueprint.headline}
                 </div>
                 <ul className="text-xs text-slate-200 list-disc pl-4 space-y-1">
@@ -1358,17 +1251,17 @@ export default function AiProofWorld3D() {
                   onChange={(e) => setNickname(e.target.value)}
                   placeholder="Enter nickname..."
                   maxLength={20}
-                  className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white"
+                  className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-cyan-500/30 text-sm text-white"
                 />
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-[#10B981] text-slate-950 text-sm font-bold cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-[#00F0FF] text-slate-950 text-sm font-bold cursor-pointer"
                 >
                   Post Score
                 </button>
               </form>
             ) : (
-              <div className="text-xs font-semibold text-[#4ADE80]">
+              <div className="text-xs font-semibold text-[#00F0FF]">
                 Score posted!
               </div>
             )}
@@ -1387,10 +1280,10 @@ export default function AiProofWorld3D() {
 
             <button
               onClick={() => restartWithRole(role)}
-              className="w-full py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-2.5 rounded-xl bg-[#FF6B00] hover:bg-[#EA580C] text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
-              Play Again
+              Ride Again
             </button>
           </div>
         </div>
