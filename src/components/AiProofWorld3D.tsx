@@ -399,6 +399,13 @@ const STATION_COORDS = [
 export default function AiProofWorld3D() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const radarCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const touchInputRef = useRef({
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    boost: false,
+  });
 
   const [role, setRole] = useState("CS Student");
   const [customRoleInput, setCustomRoleInput] = useState("");
@@ -707,6 +714,7 @@ export default function AiProofWorld3D() {
 
     const bike = { x: 0, y: 0, z: 28, vy: 0, angle: Math.PI, speed: 0, boost: 100 };
     const keys = new Set<string>();
+    const touchState = touchInputRef.current;
     let curScore = 0;
     let curCombo = 1;
     let curIntegrity = 100;
@@ -1014,25 +1022,25 @@ export default function AiProofWorld3D() {
         if (skyBeamTimer <= 0) skyBeam.visible = false;
       }
 
-      // Orange Light-Cycle Driving
-      const boosting = keys.has("shift") && bike.boost > 1;
+      // Orange Light-Cycle Driving (Keyboard + Mobile/iOS Touch)
+      const boosting = (keys.has("shift") || touchState.boost) && bike.boost > 1;
       if (boosting) bike.boost = Math.max(0, bike.boost - 28 * dt);
       else bike.boost = Math.min(100, bike.boost + 12 * dt);
 
       const accel = boosting ? 44 : 30;
       const maxSpeed = boosting ? 38 : 25;
 
-      if (keys.has("w") || keys.has("arrowup")) {
+      if (keys.has("w") || keys.has("arrowup") || touchState.up) {
         bike.speed = Math.min(maxSpeed, bike.speed + accel * dt);
-      } else if (keys.has("s") || keys.has("arrowdown")) {
+      } else if (keys.has("s") || keys.has("arrowdown") || touchState.down) {
         bike.speed = Math.max(-maxSpeed * 0.5, bike.speed - accel * dt);
       } else {
         bike.speed *= Math.pow(0.04, dt);
       }
 
       const steerInput =
-        (keys.has("a") || keys.has("arrowleft") ? 1 : 0) -
-        (keys.has("d") || keys.has("arrowright") ? 1 : 0);
+        (keys.has("a") || keys.has("arrowleft") || touchState.left ? 1 : 0) -
+        (keys.has("d") || keys.has("arrowright") || touchState.right ? 1 : 0);
 
       if (Math.abs(bike.speed) > 0.3) {
         bike.angle += steerInput * 2.8 * dt * (bike.speed >= 0 ? 1 : -1);
@@ -1394,7 +1402,7 @@ export default function AiProofWorld3D() {
   };
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden select-none bg-[#030712]">
+    <div className="relative w-screen h-[100dvh] overflow-hidden select-none touch-none overscroll-none bg-[#030712]">
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
       {/* Unified Non-Overlapping Top HUD Bar */}
@@ -1599,19 +1607,77 @@ export default function AiProofWorld3D() {
         </div>
       )}
 
-      {/* Brief & Controls Footer */}
-      <div className="absolute bottom-4 left-16 z-20 flex flex-wrap items-center gap-2 max-w-[70vw]">
+      {/* Desktop Brief & Controls Footer */}
+      <div className="hidden md:flex absolute bottom-4 left-16 z-20 flex-wrap items-center gap-2 max-w-[68vw]">
         <div className="px-3.5 py-2 rounded-2xl bg-[#030712]/88 border border-cyan-500/35 text-[#F8FAFC] text-xs font-medium backdrop-blur-sm">
           <strong>WASD / Arrows</strong> Ride Light-Cycle • <strong>Shift</strong> Boost •
           <strong>Space / Click</strong> in Slow-Mo Standoff!
         </div>
-        <div className="hidden md:block px-3.5 py-2 rounded-2xl bg-[#030712]/88 border border-cyan-500/35 text-cyan-200 text-xs font-medium">
+        <div className="px-3.5 py-2 rounded-2xl bg-[#030712]/88 border border-cyan-500/35 text-cyan-200 text-xs font-medium">
           {waveBrief}
         </div>
       </div>
 
-      {/* Live Tron Mini-Radar */}
-      <div className="absolute bottom-4 right-4 z-20 rounded-2xl overflow-hidden border-2 border-[#00F0FF]/70 shadow-xl bg-[#030712]">
+      {/* Mobile / Tablet / iOS Touch Driving Controls */}
+      <div className="md:hidden absolute bottom-4 left-3 z-20 flex items-end gap-2 touch-none">
+        <div className="grid grid-cols-3 gap-1.5">
+          <div />
+          <button
+            type="button"
+            onPointerDown={() => { touchInputRef.current.up = true; }}
+            onPointerUp={() => { touchInputRef.current.up = false; }}
+            onPointerCancel={() => { touchInputRef.current.up = false; }}
+            onPointerLeave={() => { touchInputRef.current.up = false; }}
+            className="w-12 h-12 rounded-2xl bg-[#030712]/85 border border-cyan-400/50 text-[#00F0FF] font-black text-base active:bg-cyan-900/60"
+          >
+            ▲
+          </button>
+          <div />
+          <button
+            type="button"
+            onPointerDown={() => { touchInputRef.current.left = true; }}
+            onPointerUp={() => { touchInputRef.current.left = false; }}
+            onPointerCancel={() => { touchInputRef.current.left = false; }}
+            onPointerLeave={() => { touchInputRef.current.left = false; }}
+            className="w-12 h-12 rounded-2xl bg-[#030712]/85 border border-cyan-400/50 text-[#00F0FF] font-black text-base active:bg-cyan-900/60"
+          >
+            ◀
+          </button>
+          <button
+            type="button"
+            onPointerDown={() => { touchInputRef.current.down = true; }}
+            onPointerUp={() => { touchInputRef.current.down = false; }}
+            onPointerCancel={() => { touchInputRef.current.down = false; }}
+            onPointerLeave={() => { touchInputRef.current.down = false; }}
+            className="w-12 h-12 rounded-2xl bg-[#030712]/85 border border-cyan-400/50 text-[#00F0FF] font-black text-base active:bg-cyan-900/60"
+          >
+            ▼
+          </button>
+          <button
+            type="button"
+            onPointerDown={() => { touchInputRef.current.right = true; }}
+            onPointerUp={() => { touchInputRef.current.right = false; }}
+            onPointerCancel={() => { touchInputRef.current.right = false; }}
+            onPointerLeave={() => { touchInputRef.current.right = false; }}
+            className="w-12 h-12 rounded-2xl bg-[#030712]/85 border border-cyan-400/50 text-[#00F0FF] font-black text-base active:bg-cyan-900/60"
+          >
+            ▶
+          </button>
+        </div>
+        <button
+          type="button"
+          onPointerDown={() => { touchInputRef.current.boost = true; }}
+          onPointerUp={() => { touchInputRef.current.boost = false; }}
+          onPointerCancel={() => { touchInputRef.current.boost = false; }}
+          onPointerLeave={() => { touchInputRef.current.boost = false; }}
+          className="h-12 px-4 rounded-2xl bg-[#FF6B00]/90 border border-[#FFAA00] text-white font-black text-xs tracking-wider active:opacity-80"
+        >
+          BOOST
+        </button>
+      </div>
+
+      {/* Live Tron Mini-Radar (compact on mobile) */}
+      <div className="absolute bottom-3 right-3 z-20 rounded-2xl overflow-hidden border-2 border-[#00F0FF]/70 shadow-xl bg-[#030712] scale-90 sm:scale-100 origin-bottom-right">
         <canvas ref={radarCanvasRef} width={136} height={136} className="block" />
         <div className="text-[9px] font-mono text-center text-[#00F0FF] bg-[#030712] py-0.5 tracking-wider">
           TRON RADAR • 240m
