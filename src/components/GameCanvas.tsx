@@ -2,10 +2,12 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  BatteryCharging,
-  Coffee,
-  DoorOpen,
-  ShieldAlert,
+  Compass,
+  Flame,
+  MessageSquareHeart,
+  Mic,
+  MicOff,
+  Radio,
   Sparkles,
   Timer,
   Trophy,
@@ -13,15 +15,15 @@ import {
   VolumeX,
   Wind,
 } from "lucide-react";
-import { sfx } from "@/lib/sound";
 import type {
-  DeflectionEvalResponse,
-  DeflectionOption,
-  DirectorCastResponse,
+  DirectorWorldResponse,
+  FomoLure,
   GameMode,
-  GuestPersona,
+  GroupDilemma,
+  HonestChoice,
   RoomObstacle,
   RoomZone,
+  UnsaidEvalResponse,
 } from "@/lib/game-types";
 import {
   buildRoomLayout,
@@ -29,17 +31,16 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from "@/lib/seeded-rng";
+import { sfx } from "@/lib/sound";
 
-interface GuestEntity {
-  persona: GuestPersona;
+interface LureEntity {
+  data: FomoLure;
   x: number;
   y: number;
-  angle: number;
-  targetX: number;
-  targetY: number;
-  stunTimer: number;
-  alertLevel: number; // 0..1
-  bobPhase: number;
+  vx: number;
+  vy: number;
+  pulsePhase: number;
+  cooldown: number;
 }
 
 interface FloatingPop {
@@ -51,15 +52,22 @@ interface FloatingPop {
   life: number;
 }
 
+interface EchoNote {
+  id: string;
+  message: string;
+  mood: string;
+}
+
 export interface RunSummary {
   mode: GameMode;
   score: number;
-  batteryRemaining: number;
-  deflectionsCount: number;
+  batteryRemaining: number; // Clarity remaining
+  deflectionsCount: number; // Breakthroughs count
   escaped: boolean;
   elapsedSeconds: number;
   venueTitle: string;
   aiSource: string;
+  sharedEcho?: string;
 }
 
 interface GameCanvasProps {
@@ -89,28 +97,6 @@ function circleRectOverlap(
   return dx * dx + dy * dy < cr * cr;
 }
 
-function segmentIntersectsRect(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  rx: number,
-  ry: number,
-  rw: number,
-  rh: number
-): boolean {
-  const steps = 10;
-  for (let i = 1; i < steps; i++) {
-    const t = i / steps;
-    const px = x1 + (x2 - x1) * t;
-    const py = y1 + (y2 - y1) * t;
-    if (px >= rx && px <= rx + rw && py >= ry && py <= ry + rh) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function pointInZone(x: number, y: number, z: RoomZone): boolean {
   return x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h;
 }
@@ -125,91 +111,126 @@ export default function GameCanvas({
   const [muted, setMuted] = useState(false);
 
   const [loading, setLoading] = useState(true);
-  const [venueTitle, setVenueTitle] = useState("Loading Room...");
-  const [twistNote, setTwistNote] = useState("");
-  const [aiSource, setAiSource] = useState<string>("deterministic");
+  const [worldTitle, setWorldTitle] = useState("Loading World...");
+  const [moodNote, setMoodNote] = useState("");
+  const [aiSource, setAiSource] = useState("deterministic");
 
-  // HUD state (updated cleanly at ~10Hz or on events)
-  const [battery, setBattery] = useState(100);
-  const [timeLeft, setTimeLeft] = useState(mode === "endless" ? 0 : 45);
+  // HUD
+  const [clarity, setClarity] = useState(100);
+  const [unsaidWeight, setUnsaidWeight] = useState(70);
   const [score, setScore] = useState(0);
-  const [wave, setWave] = useState(1);
-  const [hasDrink, setHasDrink] = useState(false);
-  const [exitUnlocked, setExitUnlocked] = useState(false);
+  const [timeElapsed, setTimeElapsed] = useState(0);
+  const [breakthroughs, setBreakthroughs] = useState(0);
+  const [micUnlocked, setMicUnlocked] = useState(false);
   const [activeZoneLabel, setActiveZoneLabel] = useState<string | null>(null);
+  const [dashReady, setDashReady] = useState(true);
 
-  // Encounter modal state
-  const [activeGuest, setActiveGuest] = useState<GuestEntity | null>(null);
+  // Multiplayer ambient echoes
+  const [echoes, setEchoes] = useState<EchoNote[]>([]);
+
+  // Group Circle Filter Ring Challenge
+  const [activeDilemma, setActiveDilemma] = useState<GroupDilemma | null>(null);
+  const [selectedChoice, setSelectedChoice] = useState<HonestChoice | null>(null);
+  const [ringProgress, setRingProgress] = useState(0); // 0..1 shrinking toward 0.72..0.88 sweet spot
   const [evaluating, setEvaluating] = useState(false);
+
+  // Anonymous Open Mic Modal
+  const [showOpenMic, setShowOpenMic] = useState(false);
+  const [micText, setMicText] = useState("");
+  const [micMood, setMicMood] = useState<"fomo" | "unsaid" | "relief">("unsaid");
+  const [listening, setListening] = useState(false);
+  const [postingMic, setPostingMic] = useState(false);
+
+  // Reaction Toast
   const [toast, setToast] = useState<{
-    playerLine: string;
-    guestReaction: string;
-    success: boolean;
+    title: string;
+    body: string;
+    positive: boolean;
   } | null>(null);
 
-  // Mutable simulation state inside ref for 60 FPS loop
   const simRef = useRef<{
-    player: { x: number; y: number; r: number; vx: number; vy: number; facing: number };
-    battery: number;
+    player: {
+      x: number;
+      y: number;
+      r: number;
+      vx: number;
+      vy: number;
+      facing: number;
+      dashCooldown: number;
+      dashTimer: number;
+    };
+    clarity: number;
+    unsaidWeight: number;
     score: number;
     elapsed: number;
-    countdown: number;
     wave: number;
-    deflectionsCount: number;
-    hasDrink: boolean;
-    drinkProgress: number;
-    exitUnlocked: boolean;
+    breakthroughs: number;
+    circleCooldown: number;
+    micUnlocked: boolean;
     paused: boolean;
     ended: boolean;
-    blackoutTimer: number;
     zones: RoomZone[];
     obstacles: RoomObstacle[];
-    guests: GuestEntity[];
+    lures: LureEntity[];
+    dilemmas: GroupDilemma[];
+    dilemmaIndex: number;
     pops: FloatingPop[];
     keys: Set<string>;
     touchDir: { dx: number; dy: number };
+    echoes: EchoNote[];
   } | null>(null);
 
   const seedKey = mode === "daily" ? getDailyDateKey() : `${mode}-${Date.now()}`;
+  const requiredBreakthroughs = mode === "endless" ? 1 : 2;
 
-  const spawnGuestsFromCast = useCallback(
-    (cast: DirectorCastResponse, obstacles: RoomObstacle[]): GuestEntity[] => {
+  // Fetch multiplayer anonymous echoes
+  const refreshEchoes = useCallback(async () => {
+    try {
+      const res = await fetch("/api/unsaid");
+      const data = await res.json();
+      if (Array.isArray(data.notes)) {
+        setEchoes(data.notes);
+        if (simRef.current) simRef.current.echoes = data.notes;
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshEchoes();
+    const id = setInterval(refreshEchoes, 15000);
+    return () => clearInterval(id);
+  }, [refreshEchoes]);
+
+  const spawnLures = useCallback(
+    (lures: FomoLure[]): LureEntity[] => {
       const anchors = [
-        { x: 290, y: 95 },
-        { x: 670, y: 95 },
-        { x: 480, y: 205 },
-        { x: 295, y: 495 },
-        { x: 675, y: 485 },
-        { x: 760, y: 310 },
+        { x: 160, y: 120 },
+        { x: 460, y: 95 },
+        { x: 640, y: 210 },
+        { x: 320, y: 340 },
+        { x: 540, y: 470 },
+        { x: 760, y: 340 },
       ];
-
-      return cast.guests.map((persona, i) => {
+      return lures.map((data, i) => {
         const a = anchors[i % anchors.length];
-        let gx = a.x;
-        let gy = a.y;
-        // Nudge if overlapping an obstacle
-        for (const obs of obstacles) {
-          if (circleRectOverlap(gx, gy, 22, obs.x, obs.y, obs.w, obs.h)) {
-            gy += 48;
-          }
-        }
+        const ang = Math.random() * Math.PI * 2;
         return {
-          persona,
-          x: gx,
-          y: gy,
-          angle: Math.random() * Math.PI * 2,
-          targetX: clamp(gx + (Math.random() - 0.5) * 220, 70, WORLD_WIDTH - 70),
-          targetY: clamp(gy + (Math.random() - 0.5) * 180, 70, WORLD_HEIGHT - 70),
-          stunTimer: 0,
-          alertLevel: 0,
-          bobPhase: i * 1.4,
+          data,
+          x: a.x,
+          y: a.y,
+          vx: Math.cos(ang) * data.speed,
+          vy: Math.sin(ang) * data.speed,
+          pulsePhase: i * 1.2,
+          cooldown: 0,
         };
       });
     },
     []
   );
 
-  // Initialize room + fetch AI cast
+  // Initialize room & AI Director world
   useEffect(() => {
     let cancelled = false;
 
@@ -217,68 +238,69 @@ export default function GameCanvas({
       setLoading(true);
       const { zones, obstacles } = buildRoomLayout(mode, seedKey);
 
-      let cast: DirectorCastResponse;
+      let world: DirectorWorldResponse;
       try {
         const res = await fetch("/api/director", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            action: "generate_cast",
+            action: "generate_world",
             mode,
             seedKey: customScenario || seedKey,
             wave: 1,
             ...(customScenario ? { customScenario } : {}),
           }),
         });
-        cast = await res.json();
+        world = await res.json();
       } catch {
-        const { buildDeterministicCast } = await import("@/lib/director-fallback");
-        cast = buildDeterministicCast(mode, seedKey, 1);
+        const { buildDeterministicWorld } = await import(
+          "@/lib/director-fallback"
+        );
+        world = buildDeterministicWorld(mode, seedKey, 1);
       }
 
       if (cancelled) return;
 
-      const guests = spawnGuestsFromCast(cast, obstacles);
-      const initialCountdown = mode === "endless" ? 0 : 45;
-
       simRef.current = {
         player: {
           x: WORLD_WIDTH / 2,
-          y: WORLD_HEIGHT - 64,
+          y: WORLD_HEIGHT / 2 + 120,
           r: 17,
           vx: 0,
           vy: 0,
           facing: -Math.PI / 2,
+          dashCooldown: 0,
+          dashTimer: 0,
         },
-        battery: 100,
+        clarity: 100,
+        unsaidWeight: 70,
         score: 0,
         elapsed: 0,
-        countdown: initialCountdown,
         wave: 1,
-        deflectionsCount: 0,
-        hasDrink: false,
-        drinkProgress: 0,
-        exitUnlocked: false,
+        breakthroughs: 0,
+        circleCooldown: 0,
+        micUnlocked: false,
         paused: false,
         ended: false,
-        blackoutTimer: 0,
         zones,
         obstacles,
-        guests,
+        lures: spawnLures(world.lures),
+        dilemmas: world.dilemmas,
+        dilemmaIndex: 0,
         pops: [],
         keys: new Set<string>(),
         touchDir: { dx: 0, dy: 0 },
+        echoes,
       };
 
-      setVenueTitle(cast.venueTitle);
-      setTwistNote(cast.twistNote);
-      setAiSource(cast.source ?? "deterministic");
-      setBattery(100);
-      setTimeLeft(initialCountdown);
+      setWorldTitle(world.worldTitle);
+      setMoodNote(world.moodNote);
+      setAiSource(world.source ?? "deterministic");
+      setClarity(100);
+      setUnsaidWeight(70);
       setScore(0);
-      setWave(1);
-      setHasDrink(false);
-      setExitUnlocked(false);
+      setBreakthroughs(0);
+      setMicUnlocked(false);
       setLoading(false);
     }
 
@@ -286,160 +308,258 @@ export default function GameCanvas({
     return () => {
       cancelled = true;
     };
-  }, [mode, seedKey, spawnGuestsFromCast]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, customScenario, seedKey, spawnLures]);
 
-  // Trigger wave escalation in Endless mode
-  const spawnNextEndlessWave = useCallback(async (nextWave: number) => {
+  // Filter Ring animation when a choice is selected
+  useEffect(() => {
+    if (!activeDilemma || !selectedChoice || evaluating) return;
+    setRingProgress(0);
+    let raf = 0;
+    let start = performance.now();
+    const speed = activeDilemma.filterSpeed || 1.4;
+
+    const tick = (now: number) => {
+      const elapsedSec = ((now - start) / 1000) * speed;
+      const p = (elapsedSec % 1.25) / 1.25; // loops cleanly if they wait
+      setRingProgress(p);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [activeDilemma, selectedChoice, evaluating]);
+
+  // Trigger Filter Ring release
+  const handleReleaseVoice = useCallback(async () => {
     const sim = simRef.current;
-    if (!sim) return;
+    if (!sim || !activeDilemma || !selectedChoice || evaluating) return;
+
+    setEvaluating(true);
+    // Sweet spot is 0.65..0.88 (perfect 0.72..0.83)
+    const timingHit: "perfect" | "good" | "missed" =
+      ringProgress >= 0.71 && ringProgress <= 0.84
+        ? "perfect"
+        : ringProgress >= 0.62 && ringProgress <= 0.91
+        ? "good"
+        : "missed";
+
+    let evalRes: UnsaidEvalResponse;
     try {
       const res = await fetch("/api/director", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "generate_cast",
-          mode: "endless",
-          seedKey: `${seedKey}-w${nextWave}`,
-          wave: nextWave,
+          action: "evaluate_breakthrough",
+          mode,
+          circleName: activeDilemma.circleName,
+          pressureLine: activeDilemma.pressureLine,
+          chosenLabel: selectedChoice.label,
+          chosenTone: selectedChoice.tone,
+          timingHit,
         }),
       });
-      const cast: DirectorCastResponse = await res.json();
-      sim.guests = spawnGuestsFromCast(cast, sim.obstacles);
-      sim.pops.push({
-        id: Date.now(),
-        x: WORLD_WIDTH / 2,
-        y: 85,
-        text: `Wave ${nextWave}: Fresh Small-Talkers!`,
-        color: "#D94E34",
-        life: 2.2,
-      });
+      evalRes = await res.json();
     } catch {
-      // keep current guests sped up if fetch fails
-      for (const g of sim.guests) {
-        g.persona.speed = Math.min(200, g.persona.speed + 12);
-      }
+      const { evaluateDeterministicBreakthrough } = await import(
+        "@/lib/director-fallback"
+      );
+      evalRes = evaluateDeterministicBreakthrough({
+        chosenTone: selectedChoice.tone,
+        timingHit,
+      });
     }
-  }, [seedKey, spawnGuestsFromCast]);
 
-  // Handle Tactical Deflection choice
-  const handleDeflect = useCallback(
-    async (option: DeflectionOption) => {
-      const sim = simRef.current;
-      if (!sim || !activeGuest || evaluating) return;
+    sim.clarity = clamp(sim.clarity + evalRes.clarityDelta, 0, 100);
+    sim.unsaidWeight = clamp(sim.unsaidWeight - evalRes.unsaidRelief, 0, 100);
 
-      setEvaluating(true);
-      let evalRes: DeflectionEvalResponse;
+    if (evalRes.brokeThrough) {
+      sfx.playDeflectSuccess();
+      sim.breakthroughs += 1;
+      sim.score += timingHit === "perfect" ? 320 : 210;
+      setBreakthroughs(sim.breakthroughs);
+
+      if (sim.breakthroughs >= requiredBreakthroughs && !sim.micUnlocked) {
+        sim.micUnlocked = true;
+        setMicUnlocked(true);
+        sfx.playDoorUnlock();
+        sim.pops.push({
+          id: Date.now(),
+          x: WORLD_WIDTH - 125,
+          y: WORLD_HEIGHT - 140,
+          text: "Open Mic Unlocked!",
+          color: "#2F855A",
+          life: 2.5,
+        });
+      }
+    } else {
+      sfx.playDeflectFail();
+      sim.score += 45;
+    }
+
+    sim.dilemmaIndex = (sim.dilemmaIndex + 1) % sim.dilemmas.length;
+    sim.circleCooldown = 3.5;
+
+    setToast({
+      title:
+        timingHit === "perfect"
+          ? "Perfect Timing — Voice Heard!"
+          : evalRes.brokeThrough
+          ? "Broke Through the Filter"
+          : "Hesitated — Held It Back",
+      body: evalRes.crowdReaction,
+      positive: evalRes.brokeThrough,
+    });
+
+    setClarity(Math.round(sim.clarity));
+    setUnsaidWeight(Math.round(sim.unsaidWeight));
+    setScore(Math.round(sim.score));
+    setEvaluating(false);
+    setSelectedChoice(null);
+    setActiveDilemma(null);
+    sim.paused = false;
+  }, [
+    activeDilemma,
+    evaluating,
+    mode,
+    requiredBreakthroughs,
+    ringProgress,
+    selectedChoice,
+  ]);
+
+  // Dash / Resist FOMO burst
+  const triggerDash = useCallback(() => {
+    const sim = simRef.current;
+    if (!sim || sim.paused || sim.ended || sim.player.dashCooldown > 0) return;
+    sim.player.dashTimer = 0.22;
+    sim.player.dashCooldown = 2.4;
+    sim.score += 35;
+    setDashReady(false);
+    sfx.playChaiGrab();
+    sim.pops.push({
+      id: Date.now(),
+      x: sim.player.x,
+      y: sim.player.y - 24,
+      text: "Resisted FOMO!",
+      color: "#2F855A",
+      life: 1.1,
+    });
+  }, []);
+
+  // Browser Web Speech API for Open Mic voice recording
+  const toggleVoiceMic = () => {
+    if (typeof window === "undefined") return;
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: unknown })
+        .webkitSpeechRecognition;
+
+    if (!SpeechRec || listening) {
+      setListening(false);
+      return;
+    }
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const rec = new (SpeechRec as any)();
+      rec.lang = "en-US";
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      setListening(true);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      rec.onresult = (event: any) => {
+        const transcript = event?.results?.[0]?.[0]?.transcript;
+        if (typeof transcript === "string") {
+          setMicText((prev) => (prev ? `${prev} ${transcript}` : transcript).slice(0, 140));
+        }
+        setListening(false);
+      };
+      rec.onerror = () => setListening(false);
+      rec.onend = () => setListening(false);
+      rec.start();
+    } catch {
+      setListening(false);
+    }
+  };
+
+  // Submit anonymous note at Open Mic & finish run
+  const handlePostOpenMic = async (skipNote: boolean) => {
+    const sim = simRef.current;
+    if (!sim || postingMic) return;
+
+    let sharedEcho: string | undefined;
+    const trimmed = micText.trim();
+
+    if (!skipNote && trimmed.length >= 4) {
+      setPostingMic(true);
       try {
-        const res = await fetch("/api/director", {
+        const res = await fetch("/api/unsaid", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "evaluate_deflection",
-            mode,
-            guestName: activeGuest.persona.name,
-            guestArchetype: activeGuest.persona.archetype,
-            guestOpener: activeGuest.persona.opener,
-            weaknessTag: activeGuest.persona.weaknessTag,
-            chosenLabel: option.label,
-            chosenTactic: option.tacticType,
-            hasDrinkProp: sim.hasDrink,
-          }),
+          body: JSON.stringify({ message: trimmed, mood: micMood }),
         });
-        evalRes = await res.json();
-      } catch {
-        const { evaluateDeterministicDeflection } = await import(
-          "@/lib/director-fallback"
-        );
-        evalRes = evaluateDeterministicDeflection({
-          guestName: activeGuest.persona.name,
-          weaknessTag: activeGuest.persona.weaknessTag,
-          chosenTactic: option.tacticType,
-          chosenLabel: option.label,
-          hasDrinkProp: sim.hasDrink,
-        });
+        if (res.ok) {
+          sharedEcho = trimmed;
+          await refreshEchoes();
+        }
+      } finally {
+        setPostingMic(false);
       }
+    }
 
-      if (option.tacticType === "prop" && sim.hasDrink) {
-        sim.hasDrink = false;
-        setHasDrink(false);
-      }
+    sfx.playWin();
+    sim.ended = true;
+    const finalScore = Math.round(
+      sim.score + sim.clarity * 12 + sim.breakthroughs * 150 + (sharedEcho ? 250 : 0)
+    );
 
-      sim.battery = clamp(sim.battery + evalRes.batteryDelta, 0, 100);
-      if (evalRes.success) {
-        sfx.playDeflectSuccess();
-        sim.deflectionsCount += 1;
-        sim.score += 180;
-      } else {
-        sfx.playDeflectFail();
-        sim.score += 40;
-      }
+    onRunEnd({
+      mode,
+      score: finalScore,
+      batteryRemaining: Math.round(sim.clarity),
+      deflectionsCount: sim.breakthroughs,
+      escaped: true,
+      elapsedSeconds: Math.round(sim.elapsed),
+      venueTitle: worldTitle,
+      aiSource,
+      sharedEcho,
+    });
+  };
 
-      activeGuest.stunTimer = evalRes.stunSeconds;
-      activeGuest.alertLevel = 0;
-      // Push guest slightly away so player can move cleanly
-      const dx = activeGuest.x - sim.player.x;
-      const dy = activeGuest.y - sim.player.y;
-      const dist = Math.hypot(dx, dy) || 1;
-      activeGuest.x = clamp(activeGuest.x + (dx / dist) * 34, 48, WORLD_WIDTH - 48);
-      activeGuest.y = clamp(activeGuest.y + (dy / dist) * 34, 48, WORLD_HEIGHT - 48);
-
-      sim.pops.push({
-        id: Date.now(),
-        x: sim.player.x,
-        y: sim.player.y - 26,
-        text: `${evalRes.batteryDelta >= 0 ? "+" : ""}${Math.round(
-          evalRes.batteryDelta
-        )}% Battery`,
-        color: evalRes.success ? "#2F855A" : "#D94E34",
-        life: 1.6,
-      });
-
-      setToast({
-        playerLine: evalRes.playerLine,
-        guestReaction: evalRes.guestReaction,
-        success: evalRes.success,
-      });
-
-      setBattery(Math.round(sim.battery));
-      setScore(Math.round(sim.score));
-      setEvaluating(false);
-      setActiveGuest(null);
-      sim.paused = false;
-
-      if (sim.battery <= 0 && !sim.ended) {
-        sim.ended = true;
-        onRunEnd({
-          mode,
-          score: Math.round(sim.score),
-          batteryRemaining: 0,
-          deflectionsCount: sim.deflectionsCount,
-          escaped: false,
-          elapsedSeconds: Math.round(sim.elapsed),
-          venueTitle,
-          aiSource,
-        });
-      }
-    },
-    [activeGuest, aiSource, evaluating, mode, onRunEnd, venueTitle]
-  );
-
-  // Keyboard listeners (WASD / Arrows + 1-4 during encounter)
+  // Keyboard bindings
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const sim = simRef.current;
       if (!sim) return;
 
-      if (activeGuest && !evaluating) {
-        const idx = ["1", "2", "3", "4"].indexOf(e.key);
-        if (idx !== -1 && activeGuest.persona.deflections[idx]) {
+      if (showOpenMic) return;
+
+      if (activeDilemma && !evaluating) {
+        if (!selectedChoice) {
+          const idx = ["1", "2", "3"].indexOf(e.key);
+          if (idx !== -1 && activeDilemma.choices[idx]) {
+            e.preventDefault();
+            setSelectedChoice(activeDilemma.choices[idx]);
+          }
+        } else if (e.code === "Space" || e.key === "Enter") {
           e.preventDefault();
-          handleDeflect(activeGuest.persona.deflections[idx]);
-          return;
+          handleReleaseVoice();
         }
+        return;
+      }
+
+      if (e.code === "Space" || e.key === "Shift") {
+        e.preventDefault();
+        triggerDash();
+        return;
       }
 
       const k = e.key.toLowerCase();
-      if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+      if (
+        ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(
+          k
+        )
+      ) {
         e.preventDefault();
         sim.keys.add(k);
       }
@@ -455,21 +575,27 @@ export default function GameCanvas({
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [activeGuest, evaluating, handleDeflect]);
+  }, [
+    activeDilemma,
+    evaluating,
+    handleReleaseVoice,
+    selectedChoice,
+    showOpenMic,
+    triggerDash,
+  ]);
 
-  // Clear toast after 3.2s
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3200);
+    const t = setTimeout(() => setToast(null), 3400);
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Main 60 FPS Simulation + Smooth Canvas Render Loop
+  // 60 FPS Simulation & Canvas Render Loop
   useEffect(() => {
     if (loading) return;
     let rafId = 0;
     let lastTime = performance.now();
-    let hudSyncAcc = 0;
+    let hudAcc = 0;
 
     const loop = (now: number) => {
       const dt = Math.min(0.05, (now - lastTime) / 1000);
@@ -477,9 +603,22 @@ export default function GameCanvas({
 
       const sim = simRef.current;
       const canvas = canvasRef.current;
+
       if (sim && canvas) {
         if (!sim.paused && !sim.ended) {
-          // 1. Player movement with smooth acceleration
+          sim.elapsed += dt;
+          sim.score += dt * (mode === "chaos" ? 26 : 18);
+          sim.circleCooldown = Math.max(0, sim.circleCooldown - dt);
+
+          if (sim.player.dashTimer > 0) {
+            sim.player.dashTimer = Math.max(0, sim.player.dashTimer - dt);
+          }
+          if (sim.player.dashCooldown > 0) {
+            sim.player.dashCooldown = Math.max(0, sim.player.dashCooldown - dt);
+            if (sim.player.dashCooldown === 0) setDashReady(true);
+          }
+
+          // 1. Movement + FOMO Gravity Pull
           let ix = sim.touchDir.dx;
           let iy = sim.touchDir.dy;
           if (sim.keys.has("w") || sim.keys.has("arrowup")) iy -= 1;
@@ -494,282 +633,134 @@ export default function GameCanvas({
             sim.player.facing = Math.atan2(iy, ix);
           }
 
-          const speed = 225;
-          sim.player.vx += (ix * speed - sim.player.vx) * Math.min(1, dt * 14);
-          sim.player.vy += (iy * speed - sim.player.vy) * Math.min(1, dt * 14);
+          const baseSpeed = sim.player.dashTimer > 0 ? 410 : 225;
+          let pullX = 0;
+          let pullY = 0;
+
+          // 2. FOMO Lures update & gravity
+          for (const l of sim.lures) {
+            l.pulsePhase += dt * 3.5;
+            l.cooldown = Math.max(0, l.cooldown - dt);
+
+            const nx = l.x + l.vx * dt;
+            const ny = l.y + l.vy * dt;
+            if (nx < 55 || nx > WORLD_WIDTH - 55) l.vx *= -1;
+            if (ny < 55 || ny > WORLD_HEIGHT - 55) l.vy *= -1;
+            l.x = clamp(nx, 55, WORLD_WIDTH - 55);
+            l.y = clamp(ny, 55, WORLD_HEIGHT - 55);
+
+            const dx = l.x - sim.player.x;
+            const dy = l.y - sim.player.y;
+            const dist = Math.hypot(dx, dy);
+
+            if (dist < 145 && dist > 1 && sim.player.dashTimer <= 0) {
+              const force = ((145 - dist) / 145) * l.data.pullStrength;
+              pullX += (dx / dist) * force;
+              pullY += (dy / dist) * force;
+            }
+
+            if (dist < sim.player.r + 18 && l.cooldown <= 0 && sim.player.dashTimer <= 0) {
+              l.cooldown = 1.6;
+              sim.clarity = clamp(sim.clarity - 13, 0, 100);
+              sfx.playDeflectFail();
+              sim.pops.push({
+                id: Date.now() + Math.random(),
+                x: sim.player.x,
+                y: sim.player.y - 24,
+                text: `FOMO Trap! -13%`,
+                color: "#D94E34",
+                life: 1.4,
+              });
+            }
+          }
+
+          sim.player.vx += (ix * baseSpeed + pullX - sim.player.vx) * Math.min(1, dt * 14);
+          sim.player.vy += (iy * baseSpeed + pullY - sim.player.vy) * Math.min(1, dt * 14);
 
           const nextX = clamp(
             sim.player.x + sim.player.vx * dt,
             26 + sim.player.r,
             WORLD_WIDTH - 26 - sim.player.r
           );
-          let blockedX = false;
+          let bx = false;
           for (const obs of sim.obstacles) {
             if (circleRectOverlap(nextX, sim.player.y, sim.player.r, obs.x, obs.y, obs.w, obs.h)) {
-              blockedX = true;
+              bx = true;
               break;
             }
           }
-          if (!blockedX) sim.player.x = nextX;
+          if (!bx) sim.player.x = nextX;
 
           const nextY = clamp(
             sim.player.y + sim.player.vy * dt,
             26 + sim.player.r,
             WORLD_HEIGHT - 26 - sim.player.r
           );
-          let blockedY = false;
+          let by = false;
           for (const obs of sim.obstacles) {
             if (circleRectOverlap(sim.player.x, nextY, sim.player.r, obs.x, obs.y, obs.w, obs.h)) {
-              blockedY = true;
+              by = true;
               break;
             }
           }
-          if (!blockedY) sim.player.y = nextY;
+          if (!by) sim.player.y = nextY;
 
-          // 2. Clocks & Endless Waves
-          sim.elapsed += dt;
-          sim.score += dt * (mode === "chaos" ? 28 : 20);
-
-          if (mode !== "endless") {
-            sim.countdown = Math.max(0, sim.countdown - dt);
-            if (sim.countdown <= 0 && !sim.exitUnlocked) {
-              sim.exitUnlocked = true;
-              setExitUnlocked(true);
-              sfx.playDoorUnlock();
-              sim.pops.push({
-                id: Date.now(),
-                x: WORLD_WIDTH - 120,
-                y: WORLD_HEIGHT - 135,
-                text: "Exit Unlocked! Dash Out!",
-                color: "#2F855A",
-                life: 2.5,
-              });
-            }
-          } else {
-            const targetWave = 1 + Math.floor(sim.elapsed / 22);
-            if (targetWave > sim.wave) {
-              sim.wave = targetWave;
-              setWave(targetWave);
-              sim.score += 250;
-              spawnNextEndlessWave(targetWave);
-            }
-          }
-
-          // Chaos Mode periodic flicker
-          if (mode === "chaos") {
-            sim.blackoutTimer = (sim.blackoutTimer + dt) % 11;
-          }
-
-          // 3. Interactive Zones
+          // 3. Zones Interaction
           let currentZone: string | null = null;
-          let inBalcony = false;
           for (const z of sim.zones) {
             if (pointInZone(sim.player.x, sim.player.y, z)) {
               currentZone = z.label;
-              if (z.id === "snack_table") {
-                sim.battery = clamp(sim.battery + 6.5 * dt, 0, 100);
-              } else if (z.id === "balcony") {
-                inBalcony = true;
-                sim.battery = clamp(sim.battery + 9 * dt, 0, 100);
-              } else if (z.id === "kitchen" && !sim.hasDrink) {
-                sim.drinkProgress += dt;
-                if (sim.drinkProgress >= 0.75) {
-                  sim.hasDrink = true;
-                  sim.drinkProgress = 0;
-                  setHasDrink(true);
-                  sfx.playChaiGrab();
-                  sim.pops.push({
-                    id: Date.now(),
-                    x: sim.player.x,
-                    y: sim.player.y - 24,
-                    text: "Grabbed Chai Prop!",
-                    color: "#3A6B8C",
-                    life: 1.6,
-                  });
-                }
-              } else if (z.id === "exit_door" && sim.exitUnlocked && !sim.ended) {
-                sim.ended = true;
-                sfx.playWin();
-                const finalScore = Math.round(
-                  sim.score + sim.battery * 12 + sim.deflectionsCount * 100
-                );
-                onRunEnd({
-                  mode,
-                  score: finalScore,
-                  batteryRemaining: Math.round(sim.battery),
-                  deflectionsCount: sim.deflectionsCount,
-                  escaped: true,
-                  elapsedSeconds: Math.round(sim.elapsed),
-                  venueTitle,
-                  aiSource,
-                });
+              if (z.id === "quiet_rooftop") {
+                sim.clarity = clamp(sim.clarity + 10 * dt, 0, 100);
+              } else if (z.id === "group_circle" && sim.circleCooldown <= 0) {
+                sim.paused = true;
+                sfx.playAlert();
+                const dil = sim.dilemmas[sim.dilemmaIndex % sim.dilemmas.length];
+                setSelectedChoice(null);
+                setActiveDilemma(dil);
+                break;
+              } else if (z.id === "open_mic" && sim.micUnlocked && !sim.ended) {
+                sim.paused = true;
+                setShowOpenMic(true);
                 break;
               }
             }
           }
 
-          // Gentle ambient drain when out in the open
           if (!currentZone) {
-            sim.battery = clamp(sim.battery - 1.1 * dt, 0, 100);
+            sim.clarity = clamp(sim.clarity - 1.2 * dt, 0, 100);
           }
 
-          // 4. Guest AI Patrol + Line of Sight + Catch
-          for (const g of sim.guests) {
-            g.bobPhase += dt * 4;
-            if (g.stunTimer > 0) {
-              g.stunTimer = Math.max(0, g.stunTimer - dt);
-              continue;
-            }
-
-            const dxToPlayer = sim.player.x - g.x;
-            const dyToPlayer = sim.player.y - g.y;
-            const distToPlayer = Math.hypot(dxToPlayer, dyToPlayer);
-            const angleToPlayer = Math.atan2(dyToPlayer, dxToPlayer);
-
-            let angleDiff = angleToPlayer - g.angle;
-            while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
-            while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-
-            const halfFov = ((g.persona.visionAngleDeg / 2) * Math.PI) / 180;
-            let seesPlayer =
-              !inBalcony &&
-              distToPlayer < g.persona.visionRange &&
-              Math.abs(angleDiff) < halfFov;
-
-            if (seesPlayer) {
-              for (const obs of sim.obstacles) {
-                if (
-                  segmentIntersectsRect(
-                    g.x,
-                    g.y,
-                    sim.player.x,
-                    sim.player.y,
-                    obs.x,
-                    obs.y,
-                    obs.w,
-                    obs.h
-                  )
-                ) {
-                  seesPlayer = false;
-                  break;
-                }
-              }
-            }
-
-            if (seesPlayer) {
-              g.alertLevel = Math.min(1, g.alertLevel + dt * 2.5);
-              g.targetX = sim.player.x;
-              g.targetY = sim.player.y;
-              sim.battery = clamp(
-                sim.battery - (g.persona.drainRate * 0.42) * dt,
-                0,
-                100
-              );
-            } else {
-              g.alertLevel = Math.max(0, g.alertLevel - dt * 1.1);
-            }
-
-            const tx = g.targetX - g.x;
-            const ty = g.targetY - g.y;
-            const tDist = Math.hypot(tx, ty);
-
-            if (tDist < 16) {
-              g.targetX = clamp(
-                60 + Math.random() * (WORLD_WIDTH - 120),
-                60,
-                WORLD_WIDTH - 60
-              );
-              g.targetY = clamp(
-                60 + Math.random() * (WORLD_HEIGHT - 120),
-                60,
-                WORLD_HEIGHT - 60
-              );
-            } else {
-              const desiredAngle = Math.atan2(ty, tx);
-              let da = desiredAngle - g.angle;
-              while (da > Math.PI) da -= Math.PI * 2;
-              while (da < -Math.PI) da += Math.PI * 2;
-              g.angle += da * Math.min(1, dt * 6);
-
-              const moveSpeed = seesPlayer ? g.persona.speed * 1.18 : g.persona.speed * 0.72;
-              const gxNext = clamp(
-                g.x + Math.cos(g.angle) * moveSpeed * dt,
-                40,
-                WORLD_WIDTH - 40
-              );
-              const gyNext = clamp(
-                g.y + Math.sin(g.angle) * moveSpeed * dt,
-                40,
-                WORLD_HEIGHT - 40
-              );
-
-              let hitObs = false;
-              for (const obs of sim.obstacles) {
-                if (circleRectOverlap(gxNext, gyNext, 18, obs.x, obs.y, obs.w, obs.h)) {
-                  hitObs = true;
-                  break;
-                }
-              }
-
-              if (!hitObs) {
-                g.x = gxNext;
-                g.y = gyNext;
-              } else {
-                // Pick new patrol point cleanly
-                g.targetX = clamp(
-                  60 + Math.random() * (WORLD_WIDTH - 120),
-                  60,
-                  WORLD_WIDTH - 60
-                );
-                g.targetY = clamp(
-                  60 + Math.random() * (WORLD_HEIGHT - 120),
-                  60,
-                  WORLD_HEIGHT - 60
-                );
-              }
-            }
-
-            // Cornered / Caught!
-            if (distToPlayer < sim.player.r + 20 && !inBalcony && !sim.ended) {
-              sim.paused = true;
-              sfx.playAlert();
-              setActiveGuest({ ...g });
-              break;
-            }
-          }
-
-          // Update floating pops
           sim.pops = sim.pops
             .map((p) => ({ ...p, y: p.y - 22 * dt, life: p.life - dt }))
             .filter((p) => p.life > 0);
 
-          if (sim.battery <= 0 && !sim.ended) {
+          if (sim.clarity <= 0 && !sim.ended) {
             sim.ended = true;
             onRunEnd({
               mode,
               score: Math.round(sim.score),
               batteryRemaining: 0,
-              deflectionsCount: sim.deflectionsCount,
+              deflectionsCount: sim.breakthroughs,
               escaped: false,
               elapsedSeconds: Math.round(sim.elapsed),
-              venueTitle,
+              venueTitle: worldTitle,
               aiSource,
             });
           }
 
-          hudSyncAcc += dt;
-          if (hudSyncAcc >= 0.1) {
-            hudSyncAcc = 0;
-            setBattery(Math.round(sim.battery));
-            setTimeLeft(
-              mode === "endless" ? Math.round(sim.elapsed) : Math.ceil(sim.countdown)
-            );
+          hudAcc += dt;
+          if (hudAcc >= 0.1) {
+            hudAcc = 0;
+            setClarity(Math.round(sim.clarity));
+            setUnsaidWeight(Math.round(sim.unsaidWeight));
             setScore(Math.round(sim.score));
+            setTimeElapsed(Math.round(sim.elapsed));
             setActiveZoneLabel(currentZone);
           }
         }
 
-        // 5. Render smooth rounded 2D world
+        // 4. Smooth Rounded Rendering
         const dpr = window.devicePixelRatio || 1;
         if (
           canvas.width !== WORLD_WIDTH * dpr ||
@@ -783,31 +774,30 @@ export default function GameCanvas({
           ctx.save();
           ctx.scale(dpr, dpr);
 
-          // Warm linen floor
           ctx.fillStyle = "#FAF6F0";
           ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
-          // Soft central woven rug (rounded)
+          // Central plaza rug
           ctx.fillStyle = "#F0E9DC";
           ctx.beginPath();
           ctx.roundRect(215, 105, 530, 390, 36);
           ctx.fill();
 
-          // Room outer trim
+          // Outer rounded border
           ctx.strokeStyle = "#E2D8C8";
           ctx.lineWidth = 10;
           ctx.beginPath();
           ctx.roundRect(14, 14, WORLD_WIDTH - 28, WORLD_HEIGHT - 28, 28);
           ctx.stroke();
 
-          // Interactive zones (smooth rounded)
+          // Zones
           for (const z of sim.zones) {
-            const unlockedExit = z.id === "exit_door" && sim.exitUnlocked;
-            ctx.fillStyle = unlockedExit ? "#D8F3DC" : z.color;
-            ctx.strokeStyle = unlockedExit ? "#2F855A" : z.borderColor;
-            ctx.lineWidth = unlockedExit ? 3 : 2;
+            const isMicOpen = z.id === "open_mic" && sim.micUnlocked;
+            ctx.fillStyle = isMicOpen ? "#D8F3DC" : z.color;
+            ctx.strokeStyle = isMicOpen ? "#2F855A" : z.borderColor;
+            ctx.lineWidth = isMicOpen ? 3 : 2;
             ctx.beginPath();
-            ctx.roundRect(z.x, z.y, z.w, z.h, 22);
+            ctx.roundRect(z.x, z.y, z.w, z.h, 24);
             ctx.fill();
             ctx.stroke();
 
@@ -818,17 +808,19 @@ export default function GameCanvas({
             ctx.fillStyle = "#5C544B";
             ctx.font = "500 11px system-ui, sans-serif";
             ctx.fillText(
-              z.id === "exit_door"
-                ? sim.exitUnlocked
+              z.id === "open_mic"
+                ? sim.micUnlocked
                   ? "OPEN — WALK IN!"
-                  : "Unlocks at 0s"
+                  : `Break ${requiredBreakthroughs - sim.breakthroughs} more filter(s)`
+                : z.id === "group_circle" && sim.circleCooldown > 0
+                ? `Cooldown ${Math.ceil(sim.circleCooldown)}s`
                 : z.subtitle,
               z.x + z.w / 2,
               z.y + z.h / 2 + 14
             );
           }
 
-          // Smooth rounded furniture obstacles
+          // Smooth rounded obstacles
           for (const obs of sim.obstacles) {
             ctx.save();
             ctx.shadowColor = "rgba(30, 27, 24, 0.12)";
@@ -840,8 +832,7 @@ export default function GameCanvas({
             ctx.fill();
             ctx.restore();
 
-            // Inner cushion/leaf highlight for smooth depth
-            ctx.fillStyle = "rgba(255,255,255,0.28)";
+            ctx.fillStyle = "rgba(255,255,255,0.26)";
             ctx.beginPath();
             ctx.roundRect(
               obs.x + 8,
@@ -853,74 +844,60 @@ export default function GameCanvas({
             ctx.fill();
           }
 
-          // Guest vision cones + smooth circular characters
-          for (const g of sim.guests) {
-            if (g.stunTimer <= 0) {
-              const halfFov = ((g.persona.visionAngleDeg / 2) * Math.PI) / 180;
+          // FOMO Lures + Gravity Pull Aura
+          for (const l of sim.lures) {
+            const pulse = 1 + Math.sin(l.pulsePhase) * 0.08;
+            // Gravity ring
+            ctx.save();
+            ctx.strokeStyle = "rgba(217, 78, 52, 0.22)";
+            ctx.setLineDash([6, 6]);
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(l.x, l.y, 130 * pulse, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+
+            // Tether line if pulling player
+            const dist = Math.hypot(l.x - sim.player.x, l.y - sim.player.y);
+            if (dist < 145) {
               ctx.save();
+              ctx.strokeStyle = "rgba(217, 78, 52, 0.45)";
+              ctx.lineWidth = 2;
               ctx.beginPath();
-              ctx.moveTo(g.x, g.y);
-              ctx.arc(
-                g.x,
-                g.y,
-                g.persona.visionRange,
-                g.angle - halfFov,
-                g.angle + halfFov
-              );
-              ctx.closePath();
-              ctx.fillStyle =
-                g.alertLevel > 0.25
-                  ? "rgba(217, 78, 52, 0.22)"
-                  : "rgba(184, 107, 40, 0.11)";
-              ctx.fill();
+              ctx.moveTo(sim.player.x, sim.player.y);
+              ctx.lineTo(l.x, l.y);
+              ctx.stroke();
               ctx.restore();
             }
 
-            const bobY = Math.sin(g.bobPhase) * 2;
+            // Smooth glowing bubble
             ctx.save();
-            ctx.shadowColor = "rgba(30, 27, 24, 0.18)";
-            ctx.shadowBlur = 10;
-            ctx.shadowOffsetY = 4;
-            ctx.fillStyle = g.stunTimer > 0 ? "#A8A29E" : g.persona.accentColor;
+            ctx.shadowColor = "rgba(217, 78, 52, 0.24)";
+            ctx.shadowBlur = 12;
+            ctx.fillStyle = l.data.accentColor;
             ctx.beginPath();
-            ctx.arc(g.x, g.y + bobY, 17, 0, Math.PI * 2);
+            ctx.arc(l.x, l.y, 18 * pulse, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
 
-            // Inner face dot indicating facing direction
-            ctx.fillStyle = "#FAF6F0";
-            ctx.beginPath();
-            ctx.arc(
-              g.x + Math.cos(g.angle) * 7,
-              g.y + bobY + Math.sin(g.angle) * 7,
-              4.2,
-              0,
-              Math.PI * 2
-            );
-            ctx.fill();
-
-            // Rounded name pill above guest
+            // Label pill
             ctx.font = "600 11px system-ui, sans-serif";
-            const label =
-              g.stunTimer > 0
-                ? `${g.persona.name} (Distracted)`
-                : g.persona.name;
-            const tw = ctx.measureText(label).width + 16;
-            ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+            const tw = ctx.measureText(l.data.label).width + 16;
+            ctx.fillStyle = "rgba(255,255,255,0.92)";
             ctx.beginPath();
-            ctx.roundRect(g.x - tw / 2, g.y - 36 + bobY, tw, 18, 9);
+            ctx.roundRect(l.x - tw / 2, l.y - 36, tw, 18, 9);
             ctx.fill();
             ctx.fillStyle = "#1E1B18";
             ctx.textAlign = "center";
-            ctx.fillText(label, g.x, g.y - 23 + bobY);
+            ctx.fillText(l.data.label, l.x, l.y - 23);
           }
 
-          // Player with smooth battery aura ring
+          // Player
           const p = sim.player;
           const auraColor =
-            sim.battery > 55
+            sim.clarity > 55
               ? "#2F855A"
-              : sim.battery > 25
+              : sim.clarity > 25
               ? "#D97706"
               : "#D94E34";
 
@@ -932,21 +909,20 @@ export default function GameCanvas({
             p.y,
             p.r + 6,
             -Math.PI / 2,
-            -Math.PI / 2 + (Math.PI * 2 * sim.battery) / 100
+            -Math.PI / 2 + (Math.PI * 2 * sim.clarity) / 100
           );
           ctx.stroke();
 
           ctx.save();
-          ctx.shadowColor = "rgba(30, 27, 24, 0.22)";
+          ctx.shadowColor = "rgba(30, 27, 24, 0.24)";
           ctx.shadowBlur = 12;
           ctx.shadowOffsetY = 4;
-          ctx.fillStyle = "#1E1B18";
+          ctx.fillStyle = p.dashTimer > 0 ? "#2F855A" : "#1E1B18";
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
 
-          // Player eyes / direction
           ctx.fillStyle = "#FAF6F0";
           ctx.beginPath();
           ctx.arc(
@@ -958,14 +934,6 @@ export default function GameCanvas({
           );
           ctx.fill();
 
-          if (sim.hasDrink) {
-            ctx.fillStyle = "#3A6B8C";
-            ctx.beginPath();
-            ctx.arc(p.x + 14, p.y - 12, 6, 0, Math.PI * 2);
-            ctx.fill();
-          }
-
-          // Floating pops
           for (const pop of sim.pops) {
             ctx.save();
             ctx.globalAlpha = clamp(pop.life, 0, 1);
@@ -974,12 +942,6 @@ export default function GameCanvas({
             ctx.textAlign = "center";
             ctx.fillText(pop.text, pop.x, pop.y);
             ctx.restore();
-          }
-
-          // Chaos Mode brief dim overlay
-          if (mode === "chaos" && sim.blackoutTimer > 8.5) {
-            ctx.fillStyle = "rgba(30, 27, 24, 0.42)";
-            ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
           }
 
           ctx.restore();
@@ -991,7 +953,7 @@ export default function GameCanvas({
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [aiSource, loading, mode, onRunEnd, spawnNextEndlessWave, venueTitle]);
+  }, [aiSource, loading, mode, onRunEnd, requiredBreakthroughs, worldTitle]);
 
   const setTouchMove = (dx: number, dy: number) => {
     if (simRef.current) simRef.current.touchDir = { dx, dy };
@@ -999,9 +961,42 @@ export default function GameCanvas({
 
   return (
     <div className="w-full max-w-5xl mx-auto flex flex-col gap-3">
-      {/* Top HUD Bar */}
+      {/* Top HUD */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-[#FFFDF9] border border-[#E6DEC8] rounded-2xl px-4 py-3 shadow-sm">
         <div className="flex items-center gap-3">
+          <button
+            onClick={onExitToMenu}
+            className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-[#F2ECE1] hover:bg-[#E7DFD1] text-[#1E1B18] transition-colors cursor-pointer"
+          >
+            ← Modes
+          </button>
+          <div>
+            <div className="text-sm font-bold text-[#1E1B18] leading-tight">
+              {worldTitle}
+            </div>
+            <div className="text-xs text-[#6B6257]">{moodNote}</div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F4EFE6] text-xs font-semibold text-[#1E1B18]">
+            <Compass className="w-4 h-4 text-[#2F855A]" />
+            <span>Clarity: {clarity}%</span>
+          </div>
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F4EFE6] text-xs font-semibold text-[#1E1B18]">
+            <Flame className="w-4 h-4 text-[#D94E34]" />
+            <span>
+              Breakthroughs: {breakthroughs}/{requiredBreakthroughs}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F4EFE6] text-xs font-semibold text-[#1E1B18]">
+            <Timer className="w-4 h-4 text-[#5C7C99]" />
+            <span>{timeElapsed}s</span>
+          </div>
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F4EFE6] text-xs font-semibold text-[#1E1B18]">
+            <Trophy className="w-4 h-4 text-[#B86B28]" />
+            <span>{score}</span>
+          </div>
           <button
             onClick={() => {
               const next = !muted;
@@ -1017,55 +1012,16 @@ export default function GameCanvas({
               <Volume2 className="w-4 h-4 text-[#1E1B18]" />
             )}
           </button>
-          <button
-            onClick={onExitToMenu}
-            className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-[#F2ECE1] hover:bg-[#E7DFD1] text-[#1E1B18] transition-colors cursor-pointer"
-          >
-            ← Modes
-          </button>
-          <div>
-            <div className="text-sm font-bold text-[#1E1B18] leading-tight">
-              {venueTitle}
-            </div>
-            <div className="text-xs text-[#6B6257]">{twistNote}</div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F4EFE6] text-xs font-semibold text-[#1E1B18]">
-            <BatteryCharging className="w-4 h-4 text-[#2F855A]" />
-            <span>Battery: {battery}%</span>
-          </div>
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F4EFE6] text-xs font-semibold text-[#1E1B18]">
-            <Timer className="w-4 h-4 text-[#D94E34]" />
-            <span>
-              {mode === "endless"
-                ? `Wave ${wave} • ${timeLeft}s`
-                : exitUnlocked
-                ? "EXIT OPEN!"
-                : `${timeLeft}s left`}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F4EFE6] text-xs font-semibold text-[#1E1B18]">
-            <Trophy className="w-4 h-4 text-[#B86B28]" />
-            <span>{score}</span>
-          </div>
-          {hasDrink && (
-            <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#E1ECF4] text-xs font-semibold text-[#2B5876]">
-              <Coffee className="w-3.5 h-3.5" />
-              <span>Chai Prop Ready</span>
-            </div>
-          )}
         </div>
       </div>
 
-      {/* Main Playable Canvas Container */}
+      {/* Playable 2D Canvas */}
       <div className="relative w-full rounded-3xl overflow-hidden border border-[#E2D8C8] bg-[#FAF6F0] shadow-sm">
         {loading ? (
           <div className="h-[460px] flex flex-col items-center justify-center gap-2 text-[#5C544B]">
             <Sparkles className="w-6 h-6 animate-pulse text-[#D94E34]" />
             <p className="text-sm font-medium">
-              AI Director is arranging the room & guests...
+              AI Director is shaping the FOMO lures & unspoken moments...
             </p>
           </div>
         ) : (
@@ -1076,90 +1032,218 @@ export default function GameCanvas({
           />
         )}
 
+        {/* Live Multiplayer Echo Banner inside Quiet Rooftop */}
+        {activeZoneLabel === "Quiet Rooftop" && echoes.length > 0 && !activeDilemma && (
+          <div className="absolute top-4 right-4 max-w-xs bg-[#FFFDF9]/95 border border-[#7FB093] rounded-2xl p-3 shadow-md">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#2F855A] mb-1">
+              <Radio className="w-3.5 h-3.5" />
+              <span>Anonymous Echo From Another Player</span>
+            </div>
+            <p className="text-xs text-[#1E1B18] italic">
+              “{echoes[Math.floor(timeElapsed / 4) % echoes.length]?.message}”
+            </p>
+          </div>
+        )}
+
         {/* Active Zone Pill */}
-        {activeZoneLabel && !activeGuest && (
+        {activeZoneLabel && !activeDilemma && !showOpenMic && (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-[#1E1B18]/85 text-[#FAF6F0] text-xs font-medium flex items-center gap-1.5">
             <Wind className="w-3.5 h-3.5 text-[#7FB093]" />
-            <span>In {activeZoneLabel}</span>
+            <span>
+              In {activeZoneLabel} {micUnlocked ? "• Open Mic Ready!" : ""}
+            </span>
           </div>
         )}
 
         {/* Reaction Toast */}
-        {toast && !activeGuest && (
+        {toast && !activeDilemma && !showOpenMic && (
           <div
             className={`absolute top-4 left-1/2 -translate-x-1/2 max-w-md px-4 py-2.5 rounded-2xl shadow-md border text-xs ${
-              toast.success
+              toast.positive
                 ? "bg-[#EAF6ED] border-[#9FD3AD] text-[#1D4E2B]"
                 : "bg-[#FCECE9] border-[#E8A598] text-[#7D2919]"
             }`}
           >
-            <div className="font-semibold">{toast.playerLine}</div>
-            <div className="opacity-90 mt-0.5">{toast.guestReaction}</div>
+            <div className="font-semibold">{toast.title}</div>
+            <div className="opacity-90 mt-0.5">{toast.body}</div>
           </div>
         )}
 
-        {/* Tactical Deflection Encounter Overlay */}
-        {activeGuest && (
-          <div className="absolute inset-0 bg-[#1E1B18]/45 flex items-center justify-center p-4">
+        {/* Group Circle: Choose Truth + Filter Ring Timing */}
+        {activeDilemma && (
+          <div className="absolute inset-0 bg-[#1E1B18]/50 flex items-center justify-center p-4">
             <div className="w-full max-w-md bg-[#FFFDF9] border border-[#E2D8C8] rounded-3xl p-5 shadow-xl">
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <div className="flex items-center gap-2">
-                  <ShieldAlert className="w-5 h-5 text-[#D94E34]" />
-                  <span className="font-bold text-[#1E1B18]">
-                    Cornered by {activeGuest.persona.name}!
-                  </span>
-                </div>
-                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F2ECE1] text-[#5C544B]">
-                  {activeGuest.persona.archetype}
-                </span>
+              <div className="text-xs font-bold uppercase tracking-wide text-[#D94E34] mb-1">
+                {activeDilemma.circleName}
               </div>
-
               <p className="text-sm text-[#3F3933] bg-[#F6F1E7] rounded-2xl p-3 mb-4">
-                “{activeGuest.persona.opener}”
+                {activeDilemma.pressureLine}
               </p>
 
-              <div className="text-xs font-semibold text-[#6B6257] mb-2">
-                Pick your escape move (keys 1–4 or tap):
+              {!selectedChoice ? (
+                <>
+                  <div className="text-xs font-semibold text-[#6B6257] mb-2">
+                    Pick what you actually want to say (keys 1–3):
+                  </div>
+                  <div className="grid grid-cols-1 gap-2">
+                    {activeDilemma.choices.map((ch, idx) => (
+                      <button
+                        key={ch.id}
+                        onClick={() => setSelectedChoice(ch)}
+                        className="flex items-center justify-between text-left px-3.5 py-2.5 rounded-xl border border-[#E2D8C8] bg-white hover:bg-[#FAF6F0] hover:border-[#1E1B18] transition-all text-sm font-medium text-[#1E1B18] cursor-pointer"
+                      >
+                        <span>
+                          <strong className="mr-2 text-xs text-[#8B8175]">
+                            {idx + 1}.
+                          </strong>
+                          “{ch.label}”
+                        </span>
+                        <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-[#F2ECE1] text-[#6B6257]">
+                          {ch.tone}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="flex flex-col items-center gap-4">
+                  <div className="text-xs font-semibold text-[#1E1B18] text-center">
+                    Break the self-censorship filter! Hit{" "}
+                    <kbd className="px-1.5 py-0.5 rounded bg-[#EFE8DA] text-[11px]">
+                      Space
+                    </kbd>{" "}
+                    or tap when the ring enters the green zone:
+                  </div>
+
+                  {/* Animated Filter Ring */}
+                  <div className="relative w-36 h-36 flex items-center justify-center">
+                    <div
+                      className="absolute rounded-full border-4 border-[#2F855A]/45 bg-[#DFECE4]/40"
+                      style={{ width: 52, height: 52 }}
+                    />
+                    <div
+                      className="absolute rounded-full border-4 border-[#D94E34]"
+                      style={{
+                        width: Math.max(16, 136 * (1 - ringProgress)),
+                        height: Math.max(16, 136 * (1 - ringProgress)),
+                      }}
+                    />
+                    <span className="text-xs font-bold text-[#1E1B18]">
+                      SPEAK
+                    </span>
+                  </div>
+
+                  <button
+                    disabled={evaluating}
+                    onClick={handleReleaseVoice}
+                    className="w-full py-2.5 rounded-xl bg-[#1E1B18] text-[#FAF6F0] text-sm font-semibold hover:bg-[#332E29] disabled:opacity-50 cursor-pointer"
+                  >
+                    {evaluating ? "Speaking..." : "Speak Now (Space)"}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Multiplayer Anonymous Open Mic Modal */}
+        {showOpenMic && (
+          <div className="absolute inset-0 bg-[#1E1B18]/55 flex items-center justify-center p-4">
+            <div className="w-full max-w-md bg-[#FFFDF9] border border-[#E2D8C8] rounded-3xl p-6 shadow-xl flex flex-col gap-4">
+              <div className="flex items-center gap-2">
+                <MessageSquareHeart className="w-5 h-5 text-[#2F855A]" />
+                <h3 className="text-lg font-bold text-[#1E1B18]">
+                  Anonymous Open Mic
+                </h3>
+              </div>
+              <p className="text-xs text-[#5C544B] leading-relaxed">
+                You resisted the FOMO and broke through the filter. Leave one
+                anonymous thought you&apos;ve been holding back—it will float in the
+                Quiet Rooftop for other players.
+              </p>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={micText}
+                  onChange={(e) => setMicText(e.target.value)}
+                  placeholder="Say or type something unsaid (4–140 chars)..."
+                  maxLength={140}
+                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#DDD4C2] bg-white text-sm text-[#1E1B18] focus:outline-none focus:border-[#1E1B18]"
+                />
+                <button
+                  type="button"
+                  onClick={toggleVoiceMic}
+                  title="Record with microphone"
+                  className={`px-3 rounded-xl border transition-colors cursor-pointer ${
+                    listening
+                      ? "bg-[#D94E34] text-white border-[#D94E34]"
+                      : "bg-[#F2ECE1] text-[#1E1B18] border-[#E2D8C8]"
+                  }`}
+                >
+                  {listening ? (
+                    <MicOff className="w-4 h-4" />
+                  ) : (
+                    <Mic className="w-4 h-4" />
+                  )}
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 gap-2">
-                {activeGuest.persona.deflections.map((opt, idx) => (
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-[#6B6257]">Tag:</span>
+                {(["unsaid", "fomo", "relief"] as const).map((t) => (
                   <button
-                    key={opt.id}
-                    disabled={evaluating}
-                    onClick={() => handleDeflect(opt)}
-                    className="flex items-center justify-between text-left px-3.5 py-2.5 rounded-xl border border-[#E2D8C8] bg-white hover:bg-[#FAF6F0] hover:border-[#1E1B18] transition-all text-sm font-medium text-[#1E1B18] disabled:opacity-60 cursor-pointer"
+                    key={t}
+                    type="button"
+                    onClick={() => setMicMood(t)}
+                    className={`px-2.5 py-1 rounded-full capitalize cursor-pointer ${
+                      micMood === t
+                        ? "bg-[#1E1B18] text-[#FAF6F0]"
+                        : "bg-[#F2ECE1] text-[#5C544B]"
+                    }`}
                   >
-                    <span>
-                      <span className="inline-block w-5 text-xs font-bold text-[#8B8175]">
-                        {idx + 1}.
-                      </span>
-                      {opt.label}
-                    </span>
-                    <span className="text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full bg-[#F2ECE1] text-[#6B6257]">
-                      {opt.tacticType}
-                    </span>
+                    {t}
                   </button>
                 ))}
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  disabled={postingMic || micText.trim().length < 4}
+                  onClick={() => handlePostOpenMic(false)}
+                  className="flex-1 py-2.5 rounded-xl bg-[#2F855A] text-white text-sm font-semibold hover:bg-[#276E4A] disabled:opacity-50 cursor-pointer"
+                >
+                  {postingMic ? "Sharing..." : "Share Anonymously & Finish"}
+                </button>
+                <button
+                  disabled={postingMic}
+                  onClick={() => handlePostOpenMic(true)}
+                  className="px-4 py-2.5 rounded-xl bg-[#F2ECE1] text-[#1E1B18] text-sm font-semibold hover:bg-[#E7DFD1] cursor-pointer"
+                >
+                  Skip
+                </button>
               </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* Controls & Touch D-Pad Footer */}
+      {/* Bottom Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-2 text-xs text-[#6B6257]">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <span>
-            Move: <strong className="text-[#1E1B18]">WASD / Arrow Keys</strong>
+            Move: <strong className="text-[#1E1B18]">WASD / Arrows</strong>
           </span>
-          <span className="flex items-center gap-1">
-            <DoorOpen className="w-3.5 h-3.5 text-[#2F855A]" />
-            Hide behind sofas/plants, recharge at Balcony/Snacks, grab Chai in Kitchen!
-          </span>
+          <button
+            onClick={triggerDash}
+            disabled={!dashReady}
+            className="px-2.5 py-1 rounded-lg bg-[#EFE8DA] text-[#1E1B18] font-semibold disabled:opacity-50 cursor-pointer"
+          >
+            {dashReady ? "Resist FOMO Dash (Space)" : "Recharging Dash..."}
+          </button>
+          <span>Unsaid Weight: {unsaidWeight}%</span>
         </div>
 
-        {/* Compact Touch D-Pad for mobile/tablet */}
         <div className="flex sm:hidden items-center gap-1.5">
           {[
             { label: "←", dx: -1, dy: 0 },
@@ -1172,7 +1256,7 @@ export default function GameCanvas({
               onPointerDown={() => setTouchMove(btn.dx, btn.dy)}
               onPointerUp={() => setTouchMove(0, 0)}
               onPointerLeave={() => setTouchMove(0, 0)}
-              className="w-10 h-10 rounded-xl bg-[#EFE8DA] text-[#1E1B18] font-bold active:bg-[#D9CEBA]"
+              className="w-10 h-10 rounded-xl bg-[#EFE8DA] text-[#1E1B18] font-bold"
             >
               {btn.label}
             </button>

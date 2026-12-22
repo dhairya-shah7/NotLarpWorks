@@ -4,64 +4,66 @@ export const GameModeSchema = z.enum(["daily", "endless", "chaos", "custom"]);
 export type GameMode = z.infer<typeof GameModeSchema>;
 
 export const ZoneIdSchema = z.enum([
-  "snack_table",
-  "balcony",
-  "kitchen",
-  "exit_door",
+  "hype_plaza",
+  "quiet_rooftop",
+  "group_circle",
+  "open_mic",
 ]);
 export type ZoneId = z.infer<typeof ZoneIdSchema>;
 
-export const DeflectionOptionSchema = z.object({
-  id: z.string().min(1).max(40),
-  label: z.string().min(2).max(48),
-  tacticType: z.enum(["redirect", "prop", "exit", "humor"]),
+export const HonestChoiceSchema = z.object({
+  id: z.string().min(1).max(20),
+  label: z.string().min(3).max(64),
+  tone: z.enum(["direct", "vulnerable", "boundary"]),
 });
-export type DeflectionOption = z.infer<typeof DeflectionOptionSchema>;
+export type HonestChoice = z.infer<typeof HonestChoiceSchema>;
 
-export const GuestPersonaSchema = z.object({
-  id: z.string().min(1).max(40),
-  name: z.string().min(2).max(36),
-  archetype: z.string().min(2).max(40),
-  opener: z.string().min(4).max(160),
-  weaknessTag: z.enum(["redirect", "prop", "exit", "humor"]),
-  speed: z.number().min(50).max(220),
-  visionRange: z.number().min(90).max(220),
-  visionAngleDeg: z.number().min(40).max(110),
-  drainRate: z.number().min(6).max(28),
+export const FomoLureSchema = z.object({
+  id: z.string().min(1).max(32),
+  label: z.string().min(3).max(42),
+  hookLine: z.string().min(4).max(110),
+  pullStrength: z.number().min(30).max(150),
+  speed: z.number().min(45).max(165),
   accentColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
-  deflections: z.array(DeflectionOptionSchema).min(3).max(4),
 });
-export type GuestPersona = z.infer<typeof GuestPersonaSchema>;
+export type FomoLure = z.infer<typeof FomoLureSchema>;
 
-export const DirectorCastResponseSchema = z.object({
-  venueTitle: z.string().min(3).max(60),
-  twistNote: z.string().min(4).max(140),
-  guests: z.array(GuestPersonaSchema).min(3).max(8),
+export const GroupDilemmaSchema = z.object({
+  id: z.string().min(1).max(32),
+  circleName: z.string().min(3).max(40),
+  pressureLine: z.string().min(4).max(150),
+  filterSpeed: z.number().min(1.0).max(2.6),
+  choices: z.array(HonestChoiceSchema).min(3).max(3),
+});
+export type GroupDilemma = z.infer<typeof GroupDilemmaSchema>;
+
+export const DirectorWorldResponseSchema = z.object({
+  worldTitle: z.string().min(3).max(60),
+  moodNote: z.string().min(4).max(140),
+  lures: z.array(FomoLureSchema).min(3).max(7),
+  dilemmas: z.array(GroupDilemmaSchema).min(2).max(4),
   source: z.enum(["groq", "gemini", "deterministic"]).optional(),
 });
-export type DirectorCastResponse = z.infer<typeof DirectorCastResponseSchema>;
+export type DirectorWorldResponse = z.infer<typeof DirectorWorldResponseSchema>;
 
-export const DeflectionEvalRequestSchema = z.object({
-  action: z.literal("evaluate_deflection"),
+export const UnsaidEvalRequestSchema = z.object({
+  action: z.literal("evaluate_breakthrough"),
   mode: GameModeSchema,
-  guestName: z.string().min(1).max(40),
-  guestArchetype: z.string().min(1).max(40),
-  guestOpener: z.string().min(1).max(160),
-  weaknessTag: z.enum(["redirect", "prop", "exit", "humor"]),
-  chosenLabel: z.string().min(1).max(60),
-  chosenTactic: z.enum(["redirect", "prop", "exit", "humor"]),
-  hasDrinkProp: z.boolean(),
+  circleName: z.string().min(1).max(40),
+  pressureLine: z.string().min(1).max(150),
+  chosenLabel: z.string().min(1).max(80),
+  chosenTone: z.enum(["direct", "vulnerable", "boundary"]),
+  timingHit: z.enum(["perfect", "good", "missed"]),
 });
 
-export const DeflectionEvalResponseSchema = z.object({
-  success: z.boolean(),
-  batteryDelta: z.number().min(-25).max(18),
-  stunSeconds: z.number().min(1.5).max(7),
-  guestReaction: z.string().min(4).max(140),
-  playerLine: z.string().min(4).max(120),
+export const UnsaidEvalResponseSchema = z.object({
+  brokeThrough: z.boolean(),
+  clarityDelta: z.number().min(-22).max(25),
+  unsaidRelief: z.number().min(0).max(45),
+  crowdReaction: z.string().min(4).max(140),
   source: z.enum(["groq", "gemini", "deterministic"]).optional(),
 });
-export type DeflectionEvalResponse = z.infer<typeof DeflectionEvalResponseSchema>;
+export type UnsaidEvalResponse = z.infer<typeof UnsaidEvalResponseSchema>;
 
 export interface RoomZone {
   id: ZoneId;
@@ -77,7 +79,7 @@ export interface RoomZone {
 
 export interface RoomObstacle {
   id: string;
-  kind: "sofa" | "table" | "plant" | "counter";
+  kind: "bench" | "planter" | "wall";
   x: number;
   y: number;
   w: number;

@@ -3,10 +3,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import {
-  BatteryCharging,
   Calendar,
+  Compass,
   Flame,
   Infinity as InfinityIcon,
+  MessageSquareHeart,
+  Radio,
   RotateCcw,
   Trophy,
   Zap,
@@ -24,6 +26,13 @@ interface LeaderboardEntry {
   escaped: boolean;
 }
 
+interface UnsaidNote {
+  id: string;
+  message: string;
+  mood: string;
+  created_at: string;
+}
+
 const MODES: Array<{
   id: GameMode;
   title: string;
@@ -33,30 +42,30 @@ const MODES: Array<{
 }> = [
   {
     id: "daily",
-    title: "Family Gathering",
+    title: "Daily Dilemma",
     subtitle: "Daily Seeded Run",
-    rule: "45s to survive today's shared layout & slip out the Polite Exit.",
+    rule: "Everyone faces today's FOMO lures & 2 unspoken filters. Reach the Open Mic.",
     icon: Calendar,
   },
   {
     id: "endless",
-    title: "Tech Mixer",
-    subtitle: "Endless Waves",
-    rule: "New AI small-talkers arrive every 22s. How long can you last?",
+    title: "Endless Spiral",
+    subtitle: "Escalating Waves",
+    rule: "Stronger FOMO pull over time. Break 1 filter to unlock the Mic whenever you're ready.",
     icon: InfinityIcon,
   },
   {
     id: "chaos",
-    title: "Chaos Reunion",
+    title: "Maximum Noise",
     subtitle: "Hard Mode",
-    rule: "Faster guests, power flickers, and tighter corridors.",
+    rule: "5 fast FOMO lures, stronger gravity pull, and tighter Filter Ring timing.",
     icon: Flame,
   },
 ];
 
 export default function HomePage() {
   const [selectedMode, setSelectedMode] = useState<GameMode | null>(null);
-  const [customScenario, setCustomScenario] = useState<string>("");
+  const [customScenario, setCustomScenario] = useState("");
   const [activeScenario, setActiveScenario] = useState<string | undefined>(
     undefined
   );
@@ -65,7 +74,10 @@ export default function HomePage() {
 
   const [boardMode, setBoardMode] = useState<GameMode>("daily");
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
-  const [persistedType, setPersistedType] = useState<string>("session");
+  const [persistedType, setPersistedType] = useState("session");
+
+  const [echoes, setEchoes] = useState<UnsaidNote[]>([]);
+  const [echoesPersisted, setEchoesPersisted] = useState("session");
 
   const [nickname, setNickname] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -84,9 +96,24 @@ export default function HomePage() {
     }
   }, []);
 
+  const fetchEchoes = useCallback(async () => {
+    try {
+      const res = await fetch("/api/unsaid");
+      const data = await res.json();
+      setEchoes(Array.isArray(data.notes) ? data.notes : []);
+      setEchoesPersisted(data.persisted || "session");
+    } catch {
+      setEchoes([]);
+    }
+  }, []);
+
   useEffect(() => {
     fetchBoard(boardMode);
   }, [boardMode, fetchBoard]);
+
+  useEffect(() => {
+    fetchEchoes();
+  }, [fetchEchoes]);
 
   useEffect(() => {
     if (!selectedMode && !runSummary && heroRef.current) {
@@ -116,6 +143,7 @@ export default function HomePage() {
     setSelectedMode(null);
     setRunSummary(summary);
     setBoardMode(summary.mode);
+    fetchEchoes();
   };
 
   const handleSubmitScore = async (e: React.FormEvent) => {
@@ -149,7 +177,7 @@ export default function HomePage() {
 
   return (
     <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 flex flex-col gap-8">
-      {/* Compact Brand Header */}
+      {/* Header */}
       <header className="flex items-center justify-between gap-4">
         <button
           onClick={() => {
@@ -159,11 +187,11 @@ export default function HomePage() {
           className="flex items-center gap-2.5 text-left cursor-pointer"
         >
           <span className="w-9 h-9 rounded-2xl bg-[#1E1B18] text-[#FAF6F0] flex items-center justify-center">
-            <BatteryCharging className="w-5 h-5 text-[#7FB093]" />
+            <Compass className="w-5 h-5 text-[#7FB093]" />
           </span>
           <div>
             <div className="text-base font-bold tracking-tight text-[#1E1B18]">
-              Social Battery Survival
+              UNSAID
             </div>
             <div className="text-xs text-[#6B6257]">notlarp.works</div>
           </div>
@@ -171,11 +199,11 @@ export default function HomePage() {
 
         <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-[#5C544B] bg-[#F2ECE1] px-3.5 py-1.5 rounded-full">
           <Zap className="w-3.5 h-3.5 text-[#D94E34]" />
-          <span>Move with WASD / Arrows • Deflect with 1–4</span>
+          <span>WASD / Arrows • Space to Resist FOMO &amp; Break Filter</span>
         </div>
       </header>
 
-      {/* Active Gameplay View */}
+      {/* Active Gameplay */}
       {selectedMode && (
         <GameCanvas
           key={`${selectedMode}-${runKey}`}
@@ -189,7 +217,7 @@ export default function HomePage() {
         />
       )}
 
-      {/* Post-Run Result & One More Try View */}
+      {/* Post-Run Summary */}
       {!selectedMode && runSummary && (
         <section className="bg-[#FFFDF9] border border-[#E2D8C8] rounded-3xl p-6 sm:p-8 shadow-sm flex flex-col gap-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -201,21 +229,23 @@ export default function HomePage() {
                     : "bg-[#FCE8E3] text-[#8F2D1B]"
                 }`}
               >
-                {runSummary.escaped ? "Escaped Politely" : "Social Battery Hit 0%"}
+                {runSummary.escaped
+                  ? "Reached the Anonymous Open Mic"
+                  : "Pulled Under by FOMO"}
               </span>
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1E1B18]">
                 {runSummary.escaped
-                  ? "You made it out with sanity intact."
-                  : "Cornered by small talk."}
+                  ? "You said what you meant and stayed true."
+                  : "Clarity hit 0% in the noise."}
               </h1>
               <p className="text-sm text-[#6B6257] mt-1">
-                {runSummary.venueTitle} • {runSummary.elapsedSeconds}s survived
+                {runSummary.venueTitle} • {runSummary.elapsedSeconds}s
               </p>
             </div>
 
             <div className="flex items-center gap-2">
               <button
-                onClick={() => startGame(runSummary.mode)}
+                onClick={() => startGame(runSummary.mode, activeScenario)}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-[#1E1B18] text-[#FAF6F0] text-sm font-semibold hover:bg-[#332E29] transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -230,6 +260,15 @@ export default function HomePage() {
             </div>
           </div>
 
+          {runSummary.sharedEcho && (
+            <div className="rounded-2xl bg-[#EAF6ED] border border-[#9FD3AD] p-4 text-sm text-[#1D4E2B]">
+              <div className="text-xs font-bold uppercase tracking-wide mb-1">
+                Your Anonymous Echo Now Floating in Quiet Rooftop:
+              </div>
+              “{runSummary.sharedEcho}”
+            </div>
+          )}
+
           <div className="grid grid-cols-3 gap-3">
             <div className="rounded-2xl bg-[#F6F1E7] p-4">
               <div className="text-xs text-[#6B6257]">Final Score</div>
@@ -238,20 +277,19 @@ export default function HomePage() {
               </div>
             </div>
             <div className="rounded-2xl bg-[#F6F1E7] p-4">
-              <div className="text-xs text-[#6B6257]">Battery Left</div>
+              <div className="text-xs text-[#6B6257]">Clarity Left</div>
               <div className="text-2xl font-bold text-[#2F855A] mt-0.5">
                 {runSummary.batteryRemaining}%
               </div>
             </div>
             <div className="rounded-2xl bg-[#F6F1E7] p-4">
-              <div className="text-xs text-[#6B6257]">Smooth Deflections</div>
+              <div className="text-xs text-[#6B6257]">Filters Broken</div>
               <div className="text-2xl font-bold text-[#D94E34] mt-0.5">
                 {runSummary.deflectionsCount}
               </div>
             </div>
           </div>
 
-          {/* Save Score Form */}
           {!submitted ? (
             <form
               onSubmit={handleSubmitScore}
@@ -282,21 +320,21 @@ export default function HomePage() {
         </section>
       )}
 
-      {/* Home Mode Selector + Leaderboard */}
+      {/* Home Modes + Custom Situation */}
       {!selectedMode && !runSummary && (
-        <div ref={heroRef} className="flex flex-col gap-8">
+        <div ref={heroRef} className="flex flex-col gap-7">
           <section className="stagger-card max-w-2xl">
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#1E1B18] leading-tight">
-              Survive awkward small talk before your social battery hits zero.
+              Resist the FOMO pull. Say what you&apos;ve been holding back.
             </h1>
             <p className="text-base text-[#5C544B] mt-3 leading-relaxed">
-              Slip behind sofas, recharge on the balcony, grab a chai excuse in
-              the kitchen, and outsmart AI-directed guests before making a
-              polite exit.
+              Weave past glowing hype lures that try to drag you off course,
+              recharge Clarity on the Quiet Rooftop, time the Filter Ring to
+              speak honestly, and leave an anonymous truth at the multiplayer
+              Open Mic.
             </p>
           </section>
 
-          {/* 3 Playable Modes */}
           <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {MODES.map((m) => {
               const Icon = m.icon;
@@ -331,23 +369,22 @@ export default function HomePage() {
             })}
           </section>
 
-          {/* Custom AI Gathering Mode */}
+          {/* Custom Real-Life Situation */}
           <section className="stagger-card bg-[#FFFDF9] border border-[#E2D8C8] rounded-3xl p-5 shadow-sm flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-[#1E1B18]">
-                  Custom Gathering Mode
+                  Your Real Situation (AI Custom Mode)
                 </h2>
                 <p className="text-xs text-[#6B6257]">
-                  Type any real-life awkward situation and the AI Director generates a custom room &amp; cast.
+                  Type something you&apos;re scared to miss out on or holding back from saying right now.
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  "Startup Demo Day",
-                  "In-Laws Dinner",
-                  "College Orientation",
-                  "Hackathon Networking",
+                  "Saying no to friends before exams",
+                  "Telling my team the plan won't work",
+                  "Everyone else shipping faster than me",
                 ].map((preset) => (
                   <button
                     key={preset}
@@ -374,7 +411,7 @@ export default function HomePage() {
                 type="text"
                 value={customScenario}
                 onChange={(e) => setCustomScenario(e.target.value)}
-                placeholder="e.g. Cousin's Wedding Reception, Office Holiday Party..."
+                placeholder="e.g. Scared to tell my parents I want a different path..."
                 maxLength={80}
                 className="flex-1 min-w-[220px] px-4 py-2.5 rounded-xl border border-[#DDD4C2] bg-white text-sm text-[#1E1B18] focus:outline-none focus:border-[#1E1B18]"
               />
@@ -390,68 +427,103 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* Leaderboard Section */}
+      {/* Multiplayer Anonymous Open Mic Wall + Leaderboard */}
       {!selectedMode && (
-        <section className="bg-[#FFFDF9] border border-[#E2D8C8] rounded-3xl p-5 sm:p-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div className="flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-[#B86B28]" />
-              <h3 className="text-base font-bold text-[#1E1B18]">
-                Leaderboard
-              </h3>
-              <span className="text-[11px] text-[#6B6257] bg-[#F2ECE1] px-2 py-0.5 rounded-full">
-                {persistedType === "supabase" ? "Global" : "Live Session"}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Shared Anonymous Open Mic Wall */}
+          <section className="bg-[#FFFDF9] border border-[#E2D8C8] rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MessageSquareHeart className="w-4 h-4 text-[#2F855A]" />
+                <h3 className="text-base font-bold text-[#1E1B18]">
+                  Multiplayer Open Mic Wall
+                </h3>
+              </div>
+              <span className="inline-flex items-center gap-1 text-[11px] text-[#2F855A] bg-[#DFECE4] px-2.5 py-0.5 rounded-full font-medium">
+                <Radio className="w-3 h-3" />
+                {echoesPersisted === "supabase" ? "Live Global" : "Live Room"}
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 bg-[#F2ECE1] p-1 rounded-xl">
-              {(["daily", "endless", "chaos"] as GameMode[]).map((m) => (
-                <button
-                  key={m}
-                  onClick={() => setBoardMode(m)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize transition-colors cursor-pointer ${
-                    boardMode === m
-                      ? "bg-[#1E1B18] text-[#FAF6F0]"
-                      : "text-[#5C544B] hover:text-[#1E1B18]"
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {entries.length === 0 ? (
-            <p className="text-sm text-[#6B6257] py-4">
-              No runs posted yet for {boardMode} mode. Play a round and claim #1!
-            </p>
-          ) : (
-            <div className="divide-y divide-[#EFE8DA]">
-              {entries.map((e, i) => (
+            <div className="flex flex-col gap-2.5 max-h-64 overflow-y-auto pr-1">
+              {echoes.slice(0, 6).map((note) => (
                 <div
-                  key={e.id}
-                  className="py-2.5 flex items-center justify-between text-sm"
+                  key={note.id}
+                  className="rounded-2xl bg-[#F6F1E7] px-4 py-3 text-sm text-[#1E1B18] flex items-start justify-between gap-3"
                 >
-                  <div className="flex items-center gap-3">
-                    <span className="w-6 text-xs font-bold text-[#8B8175]">
-                      #{i + 1}
-                    </span>
-                    <span className="font-semibold text-[#1E1B18]">
-                      {e.nickname}
-                    </span>
-                    <span className="text-xs text-[#6B6257]">
-                      {e.escaped ? "Escaped" : "Drained"} •{" "}
-                      {e.deflections_count} deflections
-                    </span>
-                  </div>
-                  <span className="font-mono font-bold text-[#1E1B18]">
-                    {e.score}
+                  <span>“{note.message}”</span>
+                  <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-white text-[#6B6257] shrink-0">
+                    {note.mood}
                   </span>
                 </div>
               ))}
             </div>
-          )}
-        </section>
+          </section>
+
+          {/* Leaderboard */}
+          <section className="bg-[#FFFDF9] border border-[#E2D8C8] rounded-3xl p-5 sm:p-6 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div className="flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-[#B86B28]" />
+                <h3 className="text-base font-bold text-[#1E1B18]">
+                  Leaderboard
+                </h3>
+                <span className="text-[11px] text-[#6B6257] bg-[#F2ECE1] px-2 py-0.5 rounded-full">
+                  {persistedType === "supabase" ? "Global" : "Live Session"}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1 bg-[#F2ECE1] p-1 rounded-xl">
+                {(["daily", "endless", "chaos", "custom"] as GameMode[]).map(
+                  (m) => (
+                    <button
+                      key={m}
+                      onClick={() => setBoardMode(m)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold capitalize transition-colors cursor-pointer ${
+                        boardMode === m
+                          ? "bg-[#1E1B18] text-[#FAF6F0]"
+                          : "text-[#5C544B] hover:text-[#1E1B18]"
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+
+            {entries.length === 0 ? (
+              <p className="text-sm text-[#6B6257] py-4">
+                No runs posted yet for {boardMode} mode. Play a round and claim #1!
+              </p>
+            ) : (
+              <div className="divide-y divide-[#EFE8DA]">
+                {entries.map((e, i) => (
+                  <div
+                    key={e.id}
+                    className="py-2.5 flex items-center justify-between text-sm"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="w-6 text-xs font-bold text-[#8B8175]">
+                        #{i + 1}
+                      </span>
+                      <span className="font-semibold text-[#1E1B18]">
+                        {e.nickname}
+                      </span>
+                      <span className="text-xs text-[#6B6257]">
+                        {e.escaped ? "Open Mic" : "Overwhelmed"} •{" "}
+                        {e.deflections_count} filters
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-[#1E1B18]">
+                      {e.score}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
       )}
     </main>
   );

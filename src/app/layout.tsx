@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "NotLarp.works — Social Battery Survival",
+  title: "UNSAID — Resist FOMO & Speak Your Mind | notlarp.works",
   description:
-    "A real-time AI stealth-and-escape browser game about surviving awkward small talk before your social battery hits zero.",
+    "An interactive AI-directed browser game about resisting FOMO, breaking through self-censorship, and sharing anonymous truths at the multiplayer Open Mic.",
 };
 
 export default function RootLayout({

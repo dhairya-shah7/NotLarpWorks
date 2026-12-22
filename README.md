@@ -1,44 +1,67 @@
-# Social Battery Survival (`notlarp.works`)
+# UNSAID (`notlarp.works`)
 
-**Turn an awkward daily-life problem into a playable stealth-and-escape game.**
+**Turn FOMO and not being able to say what you feel into a playable, multiplayer-connected browser game.**
 
 ## What It Does
-Every day you step into a crowded family gathering, wedding, or networking mixer just trying to protect your **Social Battery** before it hits `0%`. Instead of a quiz or chatbot, **Social Battery Survival** puts you inside a smooth 60 FPS 2D room where you physically move around furniture, avoid guest vision cones, recharge at safe zones (**Balcony Air**, **Snack Table**), grab a **Chai Prop** in the **Kitchen**, and slip out the **Polite Exit** once unlocked.
+Every day, FOMO pulls us toward noisy hype while self-censorship keeps us from saying what we actually think. **UNSAID** turns that tension into a smooth 60 FPS 2D stealth-and-timing game:
+- **Hype Plaza:** Spawns glowing FOMO lures that physically pull your character toward them.
+- **Quiet Rooftop:** Safe sanctuary that restores **Clarity** and displays **real anonymous thoughts** left by other players.
+- **The Group Circle:** Choose what you actually mean and time your release inside the shrinking **Filter Ring** to break through self-censorship.
+- **Anonymous Open Mic:** Unlocks once you break through the filters—record (via browser microphone) or type one anonymous truth that floats into the shared multiplayer world for everyone else.
 
 ## Our Twist
-- **Real Stealth + Tactical Deflection:** Sofas and plants physically block guest line-of-sight. When a guest corners you, time pauses for a 1-tap deflection encounter—pick the right excuse for their personality (or use your Chai Prop) to stun them and escape.
-- **Playable Anywhere:** Works on desktop (`WASD` / `Arrow Keys` + `1–4`) and touch devices, with subtle synthesized Web Audio SFX and zero external asset dependencies.
+- **Physical FOMO Gravity + Filter Timing:** FOMO isn't just a text prompt—it exerts real pull physics you have to resist or dash out of (`Space`). Speaking up requires timing the shrinking Filter Ring, not clicking a static chatbot reply.
+- **Multiplayer Anonymous Open Mic (`/api/unsaid`):** Every truth shared at the Open Mic persists anonymously so other players see real human thoughts floating in the Quiet Rooftop.
 
 ## AI Modes
-- **Family Gathering (Daily Seeded Run):** Shared daily layout (`YYYY-MM-DD`) so everyone plays the same gauntlet and competes on the daily leaderboard.
-- **Tech Mixer (Endless Waves):** New waves of AI-directed small-talkers spawn every 22 seconds with escalating speed and drain.
-- **Chaos Reunion (Hard Mode):** Faster guests, tighter layout, and periodic room blackouts.
-- **Custom Gathering Mode:** Type any real-life awkward situation (e.g., *Startup Demo Day*, *In-Laws Dinner*, *College Orientation*) and `/api/director` dynamically generates tailored guest personas, openers, and deflection evaluations.
+- **Daily Dilemma (Daily Seed):** Shared daily layout (`YYYY-MM-DD`) and global leaderboard.
+- **Endless Spiral:** Escalating FOMO lures and pull strength.
+- **Maximum Noise (Chaos):** Faster lures, tighter Filter Ring timing.
+- **Your Real Situation (Custom Mode):** Type any real situation you're holding back on and `/api/director` dynamically generates matching FOMO lures and unspoken group dilemmas.
 
 ## Scoring
-- **Survival Time:** +20 pts/sec (+28 pts/sec in Chaos Mode).
-- **Smooth Deflections:** +180 pts per successful deflection (+40 pts on a failed deflection), plus +100 pts bonus per deflection on escape.
-- **Wave Bonus (Endless):** +250 pts per wave survived.
-- **Escape Bonus:** +12 pts × remaining Social Battery % when exiting through the unlocked Polite Exit.
+- **Survival & Focus:** +18 pts/sec (+26 pts/sec in Chaos Mode).
+- **Resisting FOMO Dash:** +35 pts per timed dash.
+- **Filter Breakthroughs:** +320 pts (Perfect timing) / +210 pts (Good timing), plus +150 pts per breakthrough on completion.
+- **Clarity & Open Mic Bonus:** +12 pts × remaining Clarity % + 250 pts for sharing an anonymous truth at the Open Mic.
 
 ## How Encounters & Integrity Are Checked
-- Every AI response from `/api/director` is strictly validated against **Zod** schemas (`DirectorCastResponseSchema` and `DeflectionEvalResponseSchema`).
-- If an AI provider times out or hits a free-tier rate limit, the backend seamlessly falls back to a secondary model and finally a deterministic seeded engine (`director-fallback.ts`) so gameplay never freezes.
-- Movement, line-of-sight, and API routes were verified against `tsc --noEmit`, `npm run build`, and live production endpoint checks.
+- Every AI response from `/api/director` is strictly validated with **Zod** (`DirectorWorldResponseSchema`, `UnsaidEvalResponseSchema`).
+- If an AI API times out or rate-limits, the server falls back seamlessly to a secondary model and a deterministic seeded engine (`director-fallback.ts`) so gameplay never stalls.
+- Anonymous Open Mic entries are length-validated (4–140 chars), sanitized against HTML tags, and rate-limited per IP.
 
 ## Free Models Used
-- **Primary:** Groq (`openai/gpt-oss-20b`) for sub-second guest cast generation and live deflection evaluation.
+- **Primary:** Groq (`openai/gpt-oss-20b`) for sub-second world generation and breakthrough evaluation.
 - **Fallback:** Google Gemini (`gemini-3.5-flash-lite`) via Google AI Studio.
-- **Emergency Fallback:** Deterministic seeded TypeScript engine (zero external dependency).
+- **Emergency Fallback:** Deterministic seeded TypeScript engine.
 
 ## Known Limits
-- **Leaderboard Persistence:** Uses Supabase (`public.scores`) when `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are configured; otherwise falls back to an in-memory session leaderboard.
-- **Mobile D-Pad:** Best experienced on desktop keyboard (`WASD` / Arrows + `1–4`), though a touch D-Pad is included for mobile browsers.
-- **Rate Limiting:** `/api/director` enforces a per-IP sliding-window limit (45 req/min) to protect free-tier AI quotas.
+- **Voice Input:** Browser microphone dictation uses the Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`), which works best in Chrome/Edge; typing works in all browsers.
+- **Persistence:** Uses Supabase (`public.scores` and `public.unsaid_notes`) when `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are set; otherwise falls back to an in-memory session store.
 
-## Run Locally
+## Run Locally & Supabase Schema
 ```bash
 npm install
 npm run dev
 ```
-Open `http://localhost:3000`.
+
+```sql
+create table if not exists public.scores (
+  id uuid primary key default gen_random_uuid(),
+  nickname text not null,
+  mode text not null,
+  score integer not null,
+  battery_remaining integer not null,
+  deflections_count integer not null,
+  escaped boolean not null default false,
+  seed_key text not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.unsaid_notes (
+  id uuid primary key default gen_random_uuid(),
+  message text not null,
+  mood text not null default 'unsaid',
+  created_at timestamptz not null default now()
+);
+```

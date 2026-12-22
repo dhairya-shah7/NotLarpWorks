@@ -1,163 +1,158 @@
 import type {
-  DeflectionEvalResponse,
-  DirectorCastResponse,
+  DirectorWorldResponse,
+  FomoLure,
   GameMode,
-  GuestPersona,
+  GroupDilemma,
+  UnsaidEvalResponse,
 } from "./game-types";
 import { createRng } from "./seeded-rng";
 
-const ARCHETYPE_POOL: Array<Omit<GuestPersona, "id" | "speed" | "visionRange" | "visionAngleDeg" | "drainRate">> = [
+const LURE_POOL: Array<Omit<FomoLure, "id" | "pullStrength" | "speed">> = [
   {
-    name: "Sharma Uncle",
-    archetype: "CGPA & Package Auditor",
-    opener: "Beta, what is your exact CGPA and which company gave you the highest package?",
-    weaknessTag: "redirect",
+    label: "Secret Hangout",
+    hookLine: "Everyone's at the rooftop right now—why aren't you there?",
     accentColor: "#D94E34",
-    deflections: [
-      { id: "d1", label: "Ask about his son's promotion", tacticType: "redirect" },
-      { id: "d2", label: "Go refill his chai glass", tacticType: "prop" },
-      { id: "d3", label: "Crack a modest joke & wave", tacticType: "humor" },
-      { id: "d4", label: "Tap phone: urgent team call", tacticType: "exit" },
-    ],
   },
   {
-    name: "Cousin Rohan",
-    archetype: "Crypto & AI Founder Bro",
-    opener: "Bro I'm building an AI wrapper on Web3—let me pitch you for 20 minutes!",
-    weaknessTag: "humor",
-    accentColor: "#B86B28",
-    deflections: [
-      { id: "d1", label: "Ask if his deck has 40 slides", tacticType: "humor" },
-      { id: "d2", label: "Point him to the snack table", tacticType: "prop" },
-      { id: "d3", label: "Mention someone else is an angel", tacticType: "redirect" },
-      { id: "d4", label: "Excuse yourself for water", tacticType: "exit" },
-    ],
+    label: "Hype Launch",
+    hookLine: "12 people just shipped something huge while you blinked.",
+    accentColor: "#C86D2D",
   },
   {
-    name: "Meera Auntie",
-    archetype: "Wedding & Future Planner",
-    opener: "So when are you settling down? My neighbor's nephew already bought a flat!",
-    weaknessTag: "prop",
-    accentColor: "#9D4B6E",
-    deflections: [
-      { id: "d1", label: "Offer warm samosas from kitchen", tacticType: "prop" },
-      { id: "d2", label: "Ask for her secret recipe", tacticType: "redirect" },
-      { id: "d3", label: "Say mom is calling from outside", tacticType: "exit" },
-      { id: "d4", label: "Laugh: still figuring out laundry", tacticType: "humor" },
-    ],
+    label: "Unread Group Chat",
+    hookLine: "94 unread messages. What if they're making plans without you?",
+    accentColor: "#B34B67",
   },
   {
-    name: "Vikram Sir",
-    archetype: "Over-Eager Networker",
-    opener: "Let's sync offline right now and map out your 5-year career roadmap!",
-    weaknessTag: "exit",
+    label: "Viral Trend",
+    hookLine: "If you don't jump on this today, you're already behind.",
     accentColor: "#3A6B8C",
-    deflections: [
-      { id: "d1", label: "Promise to send calendar invite", tacticType: "exit" },
-      { id: "d2", label: "Introduce him to Cousin Rohan", tacticType: "redirect" },
-      { id: "d3", label: "Grab coffee refill together", tacticType: "prop" },
-      { id: "d4", label: "Joke that your roadmap is a napkin", tacticType: "humor" },
+  },
+  {
+    label: "Late-Night Invite",
+    hookLine: "Just come out for 10 minutes—you can sleep next week.",
+    accentColor: "#9E5B32",
+  },
+];
+
+const DILEMMA_POOL: Array<Omit<GroupDilemma, "id" | "filterSpeed">> = [
+  {
+    circleName: "The Weekend Plans Circle",
+    pressureLine: "Everyone says 'Obviously we're all going!' even though you're exhausted.",
+    choices: [
+      { id: "c1", label: "I actually need tonight to recharge.", tone: "boundary" },
+      { id: "c2", label: "I'm burned out—I'll catch the next one.", tone: "vulnerable" },
+      { id: "c3", label: "Count me out this time, have fun.", tone: "direct" },
     ],
   },
   {
-    name: "Devika",
-    archetype: "Humblebrag Classmate",
-    opener: "Ugh, I barely studied and still got 99.4%—wait, how did your finals go?",
-    weaknessTag: "humor",
-    accentColor: "#7A5AF8",
-    deflections: [
-      { id: "d1", label: "Self-deprecate & laugh it off", tacticType: "humor" },
-      { id: "d2", label: "Ask her which prof graded easiest", tacticType: "redirect" },
-      { id: "d3", label: "Check snack tray for brownies", tacticType: "prop" },
-      { id: "d4", label: "Wave to a friend across the room", tacticType: "exit" },
+    circleName: "The Comparison Table",
+    pressureLine: "They're bragging about 14-hour grinds and ask how much you've shipped.",
+    choices: [
+      { id: "c1", label: "I'm pacing myself so I don't crash.", tone: "boundary" },
+      { id: "c2", label: "Honestly, I've been feeling stuck lately.", tone: "vulnerable" },
+      { id: "c3", label: "Hours worked isn't the score I play for.", tone: "direct" },
     ],
   },
   {
-    name: "Kabir",
-    archetype: "Endless Storyteller",
-    opener: "Wait before you leave, did I tell you the 12-part story of my Goa flight?",
-    weaknessTag: "prop",
-    accentColor: "#C25E00",
-    deflections: [
-      { id: "d1", label: "Hand him a drink & slip away", tacticType: "prop" },
-      { id: "d2", label: "Ask if anyone else heard part 2", tacticType: "redirect" },
-      { id: "d3", label: "Say your Uber is 1 minute away", tacticType: "exit" },
-      { id: "d4", label: "Wait for the Netflix docuseries", tacticType: "humor" },
+    circleName: "The Silent Agreement",
+    pressureLine: "Your team is about to build something you know won't work, and nobody speaks up.",
+    choices: [
+      { id: "c1", label: "Hold on—can we test the core flaw first?", tone: "direct" },
+      { id: "c2", label: "I'm worried we're skipping the real problem.", tone: "vulnerable" },
+      { id: "c3", label: "I can't co-sign this path without a check.", tone: "boundary" },
+    ],
+  },
+  {
+    circleName: "The Left-Out Feeling",
+    pressureLine: "You saw the photos from yesterday's meetup and everyone acts like nothing happened.",
+    choices: [
+      { id: "c1", label: "Hey, it actually stung not getting a text.", tone: "vulnerable" },
+      { id: "c2", label: "Loop me in next time—I'd like to come.", tone: "direct" },
+      { id: "c3", label: "Let's be honest about plans going forward.", tone: "boundary" },
     ],
   },
 ];
 
-export function buildDeterministicCast(
+export function buildDeterministicWorld(
   mode: GameMode,
   seedKey: string,
   wave: number
-): DirectorCastResponse {
-  const rng = createRng(`cast:${mode}:${seedKey}:w${wave}`);
-  const count = mode === "chaos" ? 5 : Math.min(3 + Math.floor((wave - 1) / 1), 6);
+): DirectorWorldResponse {
+  const rng = createRng(`unsaid:${mode}:${seedKey}:w${wave}`);
+  const lureCount = mode === "chaos" ? 5 : Math.min(3 + wave - 1, 6);
+  const speedBase = mode === "chaos" ? 115 : mode === "endless" ? 78 + wave * 9 : 84;
+  const pullBase = mode === "chaos" ? 115 : 82 + wave * 8;
 
-  const pool = [...ARCHETYPE_POOL].sort(() => rng() - 0.5).slice(0, count);
-  const speedBase = mode === "chaos" ? 115 : mode === "endless" ? 82 + wave * 9 : 88;
-  const drainBase = mode === "chaos" ? 17 : mode === "endless" ? 12 + wave * 1.5 : 13;
+  const lures: FomoLure[] = [...LURE_POOL]
+    .sort(() => rng() - 0.5)
+    .slice(0, lureCount)
+    .map((l, i) => ({
+      ...l,
+      id: `lure-${wave}-${i}`,
+      speed: Math.min(165, Math.round(speedBase + rng() * 26)),
+      pullStrength: Math.min(150, Math.round(pullBase + rng() * 22)),
+    }));
 
-  const guests: GuestPersona[] = pool.map((g, idx) => ({
-    ...g,
-    id: `guest-${wave}-${idx}`,
-    speed: Math.min(200, Math.round(speedBase + rng() * 26)),
-    visionRange: Math.round(135 + rng() * 45),
-    visionAngleDeg: Math.round(58 + rng() * 22),
-    drainRate: Math.min(26, Math.round(drainBase + rng() * 4)),
-  }));
+  const dilemmas: GroupDilemma[] = [...DILEMMA_POOL]
+    .sort(() => rng() - 0.5)
+    .slice(0, 3)
+    .map((d, i) => ({
+      ...d,
+      id: `dilemma-${wave}-${i}`,
+      filterSpeed: mode === "chaos" ? 2.1 : Number((1.3 + rng() * 0.45).toFixed(2)),
+    }));
 
   const titles: Record<GameMode, string> = {
-    daily: "Sunday Living Room: Daily Gauntlet",
-    endless: `Tech & Family Mixer — Wave ${wave}`,
-    chaos: "Blackout Reunion: Maximum Awkwardness",
-    custom: `Custom Gathering: ${seedKey.slice(0, 32)}`,
+    daily: "UNSAID: Daily FOMO & Filter Gauntlet",
+    endless: `Spiral Wave ${wave}: Louder Crowds`,
+    chaos: "Chaos Mode: Maximum Noise",
+    custom: `UNSAID: ${seedKey.slice(0, 32)}`,
   };
 
-  const twists: Record<GameMode, string> = {
-    daily: "Same room & guests for everyone today. Protect your battery and slip out.",
-    endless: "New wave of talkers entered. Use the Snack Table and Kitchen props wisely.",
-    chaos: "Lights flicker and guests spot faster. Keep moving and deflect cleanly!",
-    custom: "AI-adapted room for your scenario. Dodge small talk and reach the exit!",
+  const notes: Record<GameMode, string> = {
+    daily: "Resist FOMO lures, break 2 Group Filters, and reach the Anonymous Open Mic.",
+    endless: "FOMO pulls harder each wave. Use the Quiet Rooftop to recover Clarity.",
+    chaos: "Fast lures and tight Filter Rings. Time your voice cleanly!",
+    custom: "AI-tuned FOMO lures and unspoken moments for your situation.",
   };
 
   return {
-    venueTitle: titles[mode],
-    twistNote: twists[mode],
-    guests,
+    worldTitle: titles[mode],
+    moodNote: notes[mode],
+    lures,
+    dilemmas,
     source: "deterministic",
   };
 }
 
-export function evaluateDeterministicDeflection(params: {
-  guestName: string;
-  weaknessTag: "redirect" | "prop" | "exit" | "humor";
-  chosenTactic: "redirect" | "prop" | "exit" | "humor";
-  chosenLabel: string;
-  hasDrinkProp: boolean;
-}): DeflectionEvalResponse {
-  const matched =
-    params.chosenTactic === params.weaknessTag ||
-    (params.chosenTactic === "prop" && params.hasDrinkProp);
-
-  if (matched) {
+export function evaluateDeterministicBreakthrough(params: {
+  chosenTone: "direct" | "vulnerable" | "boundary";
+  timingHit: "perfect" | "good" | "missed";
+}): UnsaidEvalResponse {
+  if (params.timingHit === "perfect") {
     return {
-      success: true,
-      batteryDelta: params.hasDrinkProp && params.chosenTactic === "prop" ? 10 : 6,
-      stunSeconds: 4.5,
-      playerLine: `"${params.chosenLabel}"`,
-      guestReaction: `${params.guestName} got completely sidetracked—smooth escape!`,
+      brokeThrough: true,
+      clarityDelta: 16,
+      unsaidRelief: 38,
+      crowdReaction: "The room went quiet—people actually nodded and respected your honesty.",
       source: "deterministic",
     };
   }
-
+  if (params.timingHit === "good") {
+    return {
+      brokeThrough: true,
+      clarityDelta: 8,
+      unsaidRelief: 28,
+      crowdReaction: "A little tense for two seconds, then the weight lifted off your chest.",
+      source: "deterministic",
+    };
+  }
   return {
-    success: false,
-    batteryDelta: -10,
-    stunSeconds: 2.2,
-    playerLine: `"${params.chosenLabel}"`,
-    guestReaction: `${params.guestName} saw right through that and leaned in closer.`,
+    brokeThrough: false,
+    clarityDelta: -12,
+    unsaidRelief: 8,
+    crowdReaction: "You hesitated mid-sentence and swallowed half of what you meant.",
     source: "deterministic",
   };
 }
