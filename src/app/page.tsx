@@ -14,6 +14,7 @@ import {
   Zap,
 } from "lucide-react";
 import GameCanvas, { type RunSummary } from "@/components/GameCanvas";
+import WorldPreview from "@/components/WorldPreview";
 import type { GameMode } from "@/lib/game-types";
 
 interface LeaderboardEntry {
@@ -320,110 +321,115 @@ export default function HomePage() {
         </section>
       )}
 
-      {/* Home Modes + Custom Situation */}
+      {/* Home: Live World-First Game Launcher */}
       {!selectedMode && !runSummary && (
-        <div ref={heroRef} className="flex flex-col gap-7">
-          <section className="stagger-card max-w-2xl">
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#1E1B18] leading-tight">
-              Resist the FOMO pull. Say what you&apos;ve been holding back.
-            </h1>
-            <p className="text-base text-[#5C544B] mt-3 leading-relaxed">
-              Weave past glowing hype lures that try to drag you off course,
-              recharge Clarity on the Quiet Rooftop, time the Filter Ring to
-              speak honestly, and leave an anonymous truth at the multiplayer
-              Open Mic.
-            </p>
-          </section>
+        <div ref={heroRef} className="relative rounded-3xl overflow-hidden border border-[#D8CCB8] shadow-md bg-[#E9E3D5]">
+          {/* Living animated world behind the launcher */}
+          <div className="absolute inset-0 opacity-90 pointer-events-none">
+            <WorldPreview />
+          </div>
+          <div className="relative z-10 bg-[#FAF6F0]/82 backdrop-blur-[2px] p-5 sm:p-8 flex flex-col gap-6">
+            <section className="stagger-card max-w-2xl">
+              <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#1E1B18] leading-tight">
+                Resist the FOMO pull. Say what you&apos;ve been holding back.
+              </h1>
+              <p className="text-sm sm:text-base text-[#4A433B] mt-2.5 leading-relaxed">
+                Step into the courtyard: dodge glowing FOMO spirits, recharge on
+                the Quiet Rooftop, time the Filter Ring in the Group Circle, and
+                share an anonymous truth at the multiplayer Open Mic.
+              </p>
+            </section>
 
-          <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {MODES.map((m) => {
-              const Icon = m.icon;
-              return (
-                <button
-                  key={m.id}
-                  onClick={() => startGame(m.id)}
-                  className="stagger-card group text-left bg-[#FFFDF9] border border-[#E2D8C8] hover:border-[#1E1B18] rounded-3xl p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-4 cursor-pointer"
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="w-10 h-10 rounded-2xl bg-[#F2ECE1] group-hover:bg-[#1E1B18] group-hover:text-[#FAF6F0] text-[#1E1B18] flex items-center justify-center transition-colors">
-                        <Icon className="w-5 h-5" />
-                      </span>
-                      <span className="text-xs font-semibold text-[#6B6257]">
-                        {m.subtitle}
-                      </span>
-                    </div>
-                    <h2 className="text-lg font-bold text-[#1E1B18]">
-                      {m.title}
-                    </h2>
-                    <p className="text-sm text-[#5C544B] mt-1 leading-snug">
-                      {m.rule}
-                    </p>
-                  </div>
-
-                  <div className="text-xs font-bold text-[#D94E34] group-hover:translate-x-1 transition-transform">
-                    Play Now →
-                  </div>
-                </button>
-              );
-            })}
-          </section>
-
-          {/* Custom Real-Life Situation */}
-          <section className="stagger-card bg-[#FFFDF9] border border-[#E2D8C8] rounded-3xl p-5 shadow-sm flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-bold text-[#1E1B18]">
-                  Your Real Situation (AI Custom Mode)
-                </h2>
-                <p className="text-xs text-[#6B6257]">
-                  Type something you&apos;re scared to miss out on or holding back from saying right now.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  "Saying no to friends before exams",
-                  "Telling my team the plan won't work",
-                  "Everyone else shipping faster than me",
-                ].map((preset) => (
+            <section className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              {MODES.map((m) => {
+                const Icon = m.icon;
+                return (
                   <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setCustomScenario(preset)}
-                    className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#F2ECE1] hover:bg-[#E7DFD1] text-[#1E1B18] transition-colors cursor-pointer"
+                    key={m.id}
+                    onClick={() => startGame(m.id)}
+                    className="stagger-card group text-left bg-[#FFFDF9]/95 border border-[#E2D8C8] hover:border-[#1E1B18] rounded-3xl p-4 sm:p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between gap-3 cursor-pointer"
                   >
-                    {preset}
-                  </button>
-                ))}
-              </div>
-            </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-2.5">
+                        <span className="w-9 h-9 rounded-2xl bg-[#F2ECE1] group-hover:bg-[#1E1B18] group-hover:text-[#FAF6F0] text-[#1E1B18] flex items-center justify-center transition-colors">
+                          <Icon className="w-4 h-4" />
+                        </span>
+                        <span className="text-xs font-semibold text-[#6B6257]">
+                          {m.subtitle}
+                        </span>
+                      </div>
+                      <h2 className="text-base sm:text-lg font-bold text-[#1E1B18]">
+                        {m.title}
+                      </h2>
+                      <p className="text-xs sm:text-sm text-[#5C544B] mt-1 leading-snug">
+                        {m.rule}
+                      </p>
+                    </div>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (customScenario.trim().length >= 2) {
-                  startGame("custom", customScenario.trim());
-                }
-              }}
-              className="flex flex-wrap gap-2.5"
-            >
-              <input
-                type="text"
-                value={customScenario}
-                onChange={(e) => setCustomScenario(e.target.value)}
-                placeholder="e.g. Scared to tell my parents I want a different path..."
-                maxLength={80}
-                className="flex-1 min-w-[220px] px-4 py-2.5 rounded-xl border border-[#DDD4C2] bg-white text-sm text-[#1E1B18] focus:outline-none focus:border-[#1E1B18]"
-              />
-              <button
-                type="submit"
-                disabled={customScenario.trim().length < 2}
-                className="px-5 py-2.5 rounded-xl bg-[#D94E34] text-white text-sm font-semibold hover:bg-[#BE422A] disabled:opacity-50 transition-colors cursor-pointer"
+                    <div className="text-xs font-bold text-[#D94E34] group-hover:translate-x-1 transition-transform">
+                      Enter World →
+                    </div>
+                  </button>
+                );
+              })}
+            </section>
+
+            {/* Custom Real-Life Situation */}
+            <section className="stagger-card bg-[#FFFDF9]/95 border border-[#E2D8C8] rounded-3xl p-4 sm:p-5 shadow-sm flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm sm:text-base font-bold text-[#1E1B18]">
+                    Your Real Situation (AI Custom World)
+                  </h2>
+                  <p className="text-xs text-[#6B6257]">
+                    Type something you&apos;re scared to miss out on or holding back from saying right now.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    "Saying no to friends before exams",
+                    "Telling my team the plan won't work",
+                    "Everyone else shipping faster than me",
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setCustomScenario(preset)}
+                      className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#F2ECE1] hover:bg-[#E7DFD1] text-[#1E1B18] transition-colors cursor-pointer"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (customScenario.trim().length >= 2) {
+                    startGame("custom", customScenario.trim());
+                  }
+                }}
+                className="flex flex-wrap gap-2.5"
               >
-                Generate &amp; Play
-              </button>
-            </form>
-          </section>
+                <input
+                  type="text"
+                  value={customScenario}
+                  onChange={(e) => setCustomScenario(e.target.value)}
+                  placeholder="e.g. Scared to tell my parents I want a different path..."
+                  maxLength={80}
+                  className="flex-1 min-w-[220px] px-4 py-2.5 rounded-xl border border-[#DDD4C2] bg-white text-sm text-[#1E1B18] focus:outline-none focus:border-[#1E1B18]"
+                />
+                <button
+                  type="submit"
+                  disabled={customScenario.trim().length < 2}
+                  className="px-5 py-2.5 rounded-xl bg-[#D94E34] text-white text-sm font-semibold hover:bg-[#BE422A] disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  Enter Custom World
+                </button>
+              </form>
+            </section>
+          </div>
         </div>
       )}
 

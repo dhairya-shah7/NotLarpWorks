@@ -32,6 +32,7 @@ import {
   WORLD_WIDTH,
 } from "@/lib/seeded-rng";
 import { sfx } from "@/lib/sound";
+import { drawPerson, drawWorldBackdrop } from "@/lib/world-renderer";
 
 interface LureEntity {
   data: FomoLure;
@@ -760,7 +761,7 @@ export default function GameCanvas({
           }
         }
 
-        // 4. Smooth Rounded Rendering
+        // 4. Smooth Rounded World & Character Rendering
         const dpr = window.devicePixelRatio || 1;
         if (
           canvas.width !== WORLD_WIDTH * dpr ||
@@ -774,80 +775,20 @@ export default function GameCanvas({
           ctx.save();
           ctx.scale(dpr, dpr);
 
-          ctx.fillStyle = "#FAF6F0";
-          ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+          drawWorldBackdrop(
+            ctx,
+            sim.elapsed,
+            sim.zones,
+            sim.obstacles,
+            sim.micUnlocked,
+            sim.circleCooldown,
+            sim.breakthroughs,
+            requiredBreakthroughs
+          );
 
-          // Central plaza rug
-          ctx.fillStyle = "#F0E9DC";
-          ctx.beginPath();
-          ctx.roundRect(215, 105, 530, 390, 36);
-          ctx.fill();
-
-          // Outer rounded border
-          ctx.strokeStyle = "#E2D8C8";
-          ctx.lineWidth = 10;
-          ctx.beginPath();
-          ctx.roundRect(14, 14, WORLD_WIDTH - 28, WORLD_HEIGHT - 28, 28);
-          ctx.stroke();
-
-          // Zones
-          for (const z of sim.zones) {
-            const isMicOpen = z.id === "open_mic" && sim.micUnlocked;
-            ctx.fillStyle = isMicOpen ? "#D8F3DC" : z.color;
-            ctx.strokeStyle = isMicOpen ? "#2F855A" : z.borderColor;
-            ctx.lineWidth = isMicOpen ? 3 : 2;
-            ctx.beginPath();
-            ctx.roundRect(z.x, z.y, z.w, z.h, 24);
-            ctx.fill();
-            ctx.stroke();
-
-            ctx.fillStyle = "#1E1B18";
-            ctx.font = "600 13px system-ui, sans-serif";
-            ctx.textAlign = "center";
-            ctx.fillText(z.label, z.x + z.w / 2, z.y + z.h / 2 - 4);
-            ctx.fillStyle = "#5C544B";
-            ctx.font = "500 11px system-ui, sans-serif";
-            ctx.fillText(
-              z.id === "open_mic"
-                ? sim.micUnlocked
-                  ? "OPEN — WALK IN!"
-                  : `Break ${requiredBreakthroughs - sim.breakthroughs} more filter(s)`
-                : z.id === "group_circle" && sim.circleCooldown > 0
-                ? `Cooldown ${Math.ceil(sim.circleCooldown)}s`
-                : z.subtitle,
-              z.x + z.w / 2,
-              z.y + z.h / 2 + 14
-            );
-          }
-
-          // Smooth rounded obstacles
-          for (const obs of sim.obstacles) {
-            ctx.save();
-            ctx.shadowColor = "rgba(30, 27, 24, 0.12)";
-            ctx.shadowBlur = 14;
-            ctx.shadowOffsetY = 6;
-            ctx.fillStyle = obs.color;
-            ctx.beginPath();
-            ctx.roundRect(obs.x, obs.y, obs.w, obs.h, obs.radius);
-            ctx.fill();
-            ctx.restore();
-
-            ctx.fillStyle = "rgba(255,255,255,0.26)";
-            ctx.beginPath();
-            ctx.roundRect(
-              obs.x + 8,
-              obs.y + 8,
-              Math.max(12, obs.w - 16),
-              Math.max(12, obs.h - 16),
-              Math.max(8, obs.radius - 6)
-            );
-            ctx.fill();
-          }
-
-          // FOMO Lures + Gravity Pull Aura
+          // FOMO Lures as animated Hype Spirits with Gravity Pull Aura
           for (const l of sim.lures) {
             const pulse = 1 + Math.sin(l.pulsePhase) * 0.08;
-            // Gravity ring
             ctx.save();
             ctx.strokeStyle = "rgba(217, 78, 52, 0.22)";
             ctx.setLineDash([6, 6]);
@@ -857,7 +798,6 @@ export default function GameCanvas({
             ctx.stroke();
             ctx.restore();
 
-            // Tether line if pulling player
             const dist = Math.hypot(l.x - sim.player.x, l.y - sim.player.y);
             if (dist < 145) {
               ctx.save();
@@ -870,29 +810,41 @@ export default function GameCanvas({
               ctx.restore();
             }
 
-            // Smooth glowing bubble
+            // Expressive floating FOMO spirit
+            const bobY = Math.sin(l.pulsePhase * 1.4) * 3;
             ctx.save();
-            ctx.shadowColor = "rgba(217, 78, 52, 0.24)";
+            ctx.shadowColor = "rgba(217, 78, 52, 0.26)";
             ctx.shadowBlur = 12;
             ctx.fillStyle = l.data.accentColor;
             ctx.beginPath();
-            ctx.arc(l.x, l.y, 18 * pulse, 0, Math.PI * 2);
+            ctx.roundRect(l.x - 16, l.y - 16 + bobY, 32, 30, 14);
             ctx.fill();
             ctx.restore();
 
-            // Label pill
-            ctx.font = "600 11px system-ui, sans-serif";
-            const tw = ctx.measureText(l.data.label).width + 16;
+            // Little spirit eyes
+            ctx.fillStyle = "#FAF6F0";
+            ctx.beginPath();
+            ctx.arc(l.x - 5, l.y - 3 + bobY, 3, 0, Math.PI * 2);
+            ctx.arc(l.x + 5, l.y - 3 + bobY, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#1E1B18";
+            ctx.beginPath();
+            ctx.arc(l.x - 5, l.y - 3 + bobY, 1.4, 0, Math.PI * 2);
+            ctx.arc(l.x + 5, l.y - 3 + bobY, 1.4, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.font = "600 10.5px system-ui, sans-serif";
+            const tw = ctx.measureText(l.data.label).width + 14;
             ctx.fillStyle = "rgba(255,255,255,0.92)";
             ctx.beginPath();
-            ctx.roundRect(l.x - tw / 2, l.y - 36, tw, 18, 9);
+            ctx.roundRect(l.x - tw / 2, l.y - 36 + bobY, tw, 17, 8.5);
             ctx.fill();
             ctx.fillStyle = "#1E1B18";
             ctx.textAlign = "center";
-            ctx.fillText(l.data.label, l.x, l.y - 23);
+            ctx.fillText(l.data.label, l.x, l.y - 24 + bobY);
           }
 
-          // Player
+          // Draw Player as an animated, expressive person!
           const p = sim.player;
           const auraColor =
             sim.clarity > 55
@@ -900,39 +852,21 @@ export default function GameCanvas({
               : sim.clarity > 25
               ? "#D97706"
               : "#D94E34";
+          const isMoving = Math.hypot(p.vx, p.vy) > 15;
 
-          ctx.strokeStyle = auraColor;
-          ctx.lineWidth = 4;
-          ctx.beginPath();
-          ctx.arc(
-            p.x,
-            p.y,
-            p.r + 6,
-            -Math.PI / 2,
-            -Math.PI / 2 + (Math.PI * 2 * sim.clarity) / 100
-          );
-          ctx.stroke();
-
-          ctx.save();
-          ctx.shadowColor = "rgba(30, 27, 24, 0.24)";
-          ctx.shadowBlur = 12;
-          ctx.shadowOffsetY = 4;
-          ctx.fillStyle = p.dashTimer > 0 ? "#2F855A" : "#1E1B18";
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-
-          ctx.fillStyle = "#FAF6F0";
-          ctx.beginPath();
-          ctx.arc(
-            p.x + Math.cos(p.facing) * 7,
-            p.y + Math.sin(p.facing) * 7,
-            4.5,
-            0,
-            Math.PI * 2
-          );
-          ctx.fill();
+          drawPerson(ctx, {
+            x: p.x,
+            y: p.y,
+            facing: p.facing,
+            walkPhase: sim.elapsed,
+            isMoving,
+            jacketColor: "#2C3E50",
+            hairColor: "#1E1B18",
+            auraColor,
+            auraProgress: sim.clarity / 100,
+            isDashing: p.dashTimer > 0,
+            label: "You",
+          });
 
           for (const pop of sim.pops) {
             ctx.save();
