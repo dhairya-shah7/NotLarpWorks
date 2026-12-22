@@ -4,9 +4,6 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -399,34 +396,19 @@ export default function CityWorld3D() {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 0.88;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.45;
 
-    // Selective HDR Bloom
-    const renderTarget = new THREE.WebGLRenderTarget(
-      container.clientWidth,
-      container.clientHeight,
-      { type: THREE.HalfFloatType }
-    );
-    const composer = new EffectComposer(renderer, renderTarget);
-    composer.addPass(new RenderPass(scene, camera));
-    const bloom = new UnrealBloomPass(
-      new THREE.Vector2(container.clientWidth, container.clientHeight),
-      0.28,
-      0.6,
-      0.92
-    );
-    composer.addPass(bloom);
-
-    // Sun & Sky Bounce
-    const hemi = new THREE.HemisphereLight(0xfff5e4, 0xd8a47f, 0.75);
+    // Sun & Sky Bounce (balanced so sand & buildings stay rich, never blown out)
+    const hemi = new THREE.HemisphereLight(0xfff5e4, 0xc8956c, 0.55);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff2db, 1.8);
+    const sun = new THREE.DirectionalLight(0xfff2db, 1.15);
     sun.position.set(28, 42, 24);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -690,7 +672,6 @@ export default function CityWorld3D() {
       camera.aspect = container.clientWidth / container.clientHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(container.clientWidth, container.clientHeight);
-      composer.setSize(container.clientWidth, container.clientHeight);
     };
     window.addEventListener("resize", onResize);
 
@@ -825,7 +806,7 @@ export default function CityWorld3D() {
         setNearbyLabel(near ? near.def.label : null);
       }
 
-      composer.render();
+      renderer.render(scene, camera);
     };
 
     rafId = requestAnimationFrame(animate);
@@ -837,7 +818,6 @@ export default function CityWorld3D() {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("resize", onResize);
       pmrem.dispose();
-      composer.dispose();
       renderer.dispose();
     };
   }, []);
@@ -958,7 +938,7 @@ export default function CityWorld3D() {
       )}
 
       {/* Bottom Controls Hint */}
-      <div className="absolute bottom-4 left-4 z-20 px-3.5 py-2 rounded-2xl bg-[#1E1B18]/80 text-[#FAF6F0] text-xs font-medium backdrop-blur-sm">
+      <div className="absolute bottom-4 left-16 z-20 px-3.5 py-2 rounded-2xl bg-[#1E1B18]/80 text-[#FAF6F0] text-xs font-medium backdrop-blur-sm">
         Drive: <strong>WASD / Arrows</strong> • Boost: <strong>Shift</strong> •
         Probe Building: <strong>Space / E</strong>
       </div>
