@@ -410,7 +410,8 @@ export default function AiProofWorld3D() {
   );
   const [score, setScore] = useState(0);
   const [integrity, setIntegrity] = useState(100);
-  const [timeLeft, setTimeLeft] = useState(90);
+  const [wave, setWave] = useState(1);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [coresHeld, setCoresHeld] = useState(1);
   const [evolvedCount, setEvolvedCount] = useState(0);
   const [wingmanChancePct, setWingmanChancePct] = useState(0);
@@ -424,16 +425,18 @@ export default function AiProofWorld3D() {
   // Slow-Motion Standoff Duel State!
   const [standoff, setStandoff] = useState<{
     hunterId: number;
-    progress: number; // 0..1 shrinking target ring
+    progress: number;
   } | null>(null);
   const standoffActionRef = useRef<((shotSuccess: boolean, hunterId: number) => void) | null>(null);
 
   // 2-Choice Real-Life Tactical Pivot State!
   const [pivotPrompt, setPivotPrompt] = useState<{
+    stationId: string;
     station: StationRuntime;
     options: Array<{ label: string; isSmart: boolean }>;
   } | null>(null);
-  const pivotResolveRef = useRef<((isSmart: boolean) => void) | null>(null);
+  const pivotResolveRef = useRef<((isSmart: boolean, stationId: string) => void) | null>(null);
+  const finishNowRef = useRef<(() => void) | null>(null);
 
   const [runEnded, setRunEnded] = useState<{
     survived: boolean;
@@ -710,7 +713,8 @@ export default function AiProofWorld3D() {
     let curCores = 1;
     let curEvolved = 0;
     let curCopilots = 0;
-    let countdown = 90;
+    let curWave = 1;
+    let elapsed = 0;
     let modelDropTimer = 2.5;
     let ended = false;
     let hunterIdSeq = 1;
@@ -726,6 +730,7 @@ export default function AiProofWorld3D() {
       ended = true;
       standoffActive = null;
       setStandoff(null);
+      sfx.stopEngine();
       if (survived) sfx.playWin();
       else sfx.playDeflectFail();
 
@@ -781,14 +786,16 @@ export default function AiProofWorld3D() {
       hunterBikes.splice(idx, 1);
     };
 
+    finishNowRef.current = () => finishGame(true, curEvolved >= 6);
+
     standoffActionRef.current = (shotSuccess: boolean, hunterId: number) => {
       const idx = hunterBikes.findIndex((h) => h.id === hunterId);
       standoffActive = null;
       if (idx === -1) return;
-      const h = hunterBikes[idx];
 
       if (shotSuccess) {
         destroyHunter(idx, 0x00f0ff);
+        sfx.playBikeDestroy();
         const pts = 300 * curCombo;
         curScore += pts;
         curCombo = Math.min(5, curCombo + 1);
@@ -796,7 +803,6 @@ export default function AiProofWorld3D() {
         setCombo(curCombo);
         setFloatingCallout(`+${pts} • x${curCombo} STANDOFF SHATTER!`);
         setAlertBanner(`PERFECT SHOT! Pink Hunter Shattered (+${pts})!`);
-        sfx.playDeflectSuccess();
       } else {
         curIntegrity = clamp(curIntegrity - 25, 0, 100);
         curCombo = 1;
@@ -847,15 +853,15 @@ export default function AiProofWorld3D() {
         x: sx,
         z: sz,
         angle: 0,
-        speed: 17.5 + Math.random() * 4.5,
+        speed: 17.5 + (curWave - 1) * 2.5 + Math.random() * 4.0,
         hitCooldown: 0,
       });
     };
 
-    pivotResolveRef.current = (isSmart: boolean) => {
-      const target = stations.find((st) => st.status !== "evolved" && Math.hypot(bike.x - st.x, bike.z - (st.z + (st.z < 0 ? 7.2 : -7.2))) < 6.0);
+    pivotResolveRef.current = (isSmart: boolean, stationId: string) => {
+      const target = stations.find((st) => st.def.id === stationId);
       pivotOpen = false;
-      pivotCooldown = 2.2;
+      pivotCooldown = 2.0;
       setPivotPrompt(null);
 
       if (!target) return;
@@ -892,8 +898,25 @@ export default function AiProofWorld3D() {
           for (let k = hunterBikes.length - 1; k >= 0; k--) {
             destroyHunter(k, 0x00f0ff);
           }
-          setAlertBanner("ALL 6 SKILLS EVOLVED! All Pink Hunters Shattered!");
-          setTimeout(() => finishGame(true, true), 900);
+          sfx.playBikeDestroy();
+          sfx.playWin();
+          curWave += 1;
+          curScore += 800;
+          curIntegrity = Math.min(100, curIntegrity + 25);
+          curEvolved = 0;
+          curCores = Math.max(1, curCores);
+          for (const st of stations) {
+            st.status = "vulnerable";
+            st.neonMat.color.setHex(0xffaa00);
+            st.edgeMat.color.setHex(0xffaa00);
+          }
+          setWave(curWave);
+          setEvolvedCount(0);
+          setIntegrity(curIntegrity);
+          setCoresHeld(curCores);
+          setScore(curScore);
+          setFloatingCallout(`WAVE ${curWave - 1} CLEARED! +800 EMP BONUS!`);
+          setAlertBanner(`ALL 6 EVOLVED! Entering Wave ${curWave} — Hunters Faster!`);
         } else {
           setAlertBanner(`Smart Pivot! "${target.def.taskName}" → ${target.def.humanUpgrade} (Wingman: ${pct}%)`);
         }
@@ -914,7 +937,7 @@ export default function AiProofWorld3D() {
           const idx = e.key === "1" ? 0 : 1;
           setPivotPrompt((cur) => {
             if (cur && cur.options[idx]) {
-              pivotResolveRef.current?.(cur.options[idx].isSmart);
+              pivotResolveRef.current?.(cur.options[idx].isSmart, cur.stationId);
             }
             return null;
           });
@@ -958,7 +981,8 @@ export default function AiProofWorld3D() {
       const rawDt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      if (pivotOpen) {
+      if (pivotOpen || ended) {
+        sfx.stopEngine();
         composer.render();
         return;
       }
@@ -977,14 +1001,11 @@ export default function AiProofWorld3D() {
       }
 
       if (!ended && !standoffActive) {
-        countdown = Math.max(0, countdown - dt);
+        elapsed += dt;
         modelDropTimer -= dt;
         if (modelDropTimer <= 0 && stations.length > 0) {
-          modelDropTimer = 9.0;
+          modelDropTimer = Math.max(5.0, 9.0 - (curWave - 1) * 1.2);
           triggerModelDrop();
-        }
-        if (countdown <= 0) {
-          finishGame(true, false);
         }
       }
 
@@ -1043,7 +1064,7 @@ export default function AiProofWorld3D() {
             setScore(curScore);
             setFloatingCallout(`+${pts} AIR TIME!`);
           }
-          sfx.playChaiGrab();
+          sfx.playRampLaunch();
         }
       }
       if (bike.y > 0 || bike.vy > 0) {
@@ -1106,6 +1127,7 @@ export default function AiProofWorld3D() {
       for (const w of playerBike.wheels) w.rotation.x += bike.speed * dt * 1.8;
 
       if (!standoffActive) {
+        sfx.updateEngine(bike.speed / 25, boosting);
         updateRibbonTrail(playerTrail, bike.x, bike.y + 0.08, bike.z, 0.78);
       }
 
@@ -1135,7 +1157,7 @@ export default function AiProofWorld3D() {
             curCores += 1;
             curScore += 100;
             bike.boost = Math.min(100, bike.boost + 35);
-            sfx.playChaiGrab();
+            sfx.playRampLaunch();
             setCoresHeld(curCores);
             setScore(curScore);
           }
@@ -1160,6 +1182,7 @@ export default function AiProofWorld3D() {
           Math.hypot(bike.x - s.x, bike.z - padZ) < 4.5
         ) {
           pivotOpen = true;
+          bike.speed = 0;
           sfx.playAlert();
           const trapLabel =
             s.def.trapChoice || `Grind ${s.def.taskName} faster manually`;
@@ -1175,7 +1198,7 @@ export default function AiProofWorld3D() {
                   { label: smartLabel, isSmart: true },
                   { label: trapLabel, isSmart: false },
                 ];
-          setPivotPrompt({ station: s, options: opts });
+          setPivotPrompt({ stationId: s.def.id, station: s, options: opts });
           break;
         }
       }
@@ -1207,16 +1230,16 @@ export default function AiProofWorld3D() {
 
           if (curCopilots > 0 && Math.random() < saveProb) {
             destroyHunter(i, 0x00f0ff);
+            sfx.playBikeDestroy();
             curScore += 200;
             setScore(curScore);
             setWingmanChancePct(Math.round(Math.min(0.5, 0.1 + (curScore / 2500) * 0.4) * 100));
             setAlertBanner(`Wingman Intercepted! (${pctLabel}% Save +200)`);
-            sfx.playDeflectSuccess();
           } else {
             // Enter Slow-Motion Standoff Duel!
             standoffActive = { hunterId: h.id, progress: 0 };
             setStandoff({ hunterId: h.id, progress: 0 });
-            sfx.playAlert();
+            sfx.playStandoffEnter();
           }
         }
       }
@@ -1255,7 +1278,7 @@ export default function AiProofWorld3D() {
       uiAcc += rawDt;
       if (uiAcc >= 0.12) {
         uiAcc = 0;
-        setTimeLeft(Math.ceil(countdown));
+        setElapsedSec(Math.floor(elapsed));
         setBoostFuel(Math.round(bike.boost));
         if (curCopilots > 0) {
           setWingmanChancePct(
@@ -1325,6 +1348,7 @@ export default function AiProofWorld3D() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("resize", onResize);
+      sfx.stopEngine();
       composer.dispose();
       renderer.dispose();
     };
@@ -1339,7 +1363,8 @@ export default function AiProofWorld3D() {
     setScore(0);
     setCombo(1);
     setIntegrity(100);
-    setTimeLeft(90);
+    setWave(1);
+    setElapsedSec(0);
     setCoresHeld(1);
     setEvolvedCount(0);
     setWingmanChancePct(0);
@@ -1397,8 +1422,14 @@ export default function AiProofWorld3D() {
         </div>
         <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
           <Timer className="w-3.5 h-3.5 text-[#FFAA00]" />
-          <span>{timeLeft}s</span>
+          <span>W{wave} • {elapsedSec}s</span>
         </div>
+        <button
+          onClick={() => finishNowRef.current?.()}
+          className="px-3 py-2 rounded-2xl bg-[#00F0FF]/15 hover:bg-[#00F0FF]/30 border border-[#00F0FF]/50 text-[11px] font-bold text-[#00F0FF] cursor-pointer"
+        >
+          Finish &amp; Blueprint
+        </button>
         <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
           <Sparkles className="w-3.5 h-3.5 text-[#10B981]" />
           <span>Cores: {coresHeld}</span>
@@ -1516,7 +1547,11 @@ export default function AiProofWorld3D() {
               {pivotPrompt.options.map((opt, idx) => (
                 <button
                   key={idx}
-                  onClick={() => pivotResolveRef.current?.(opt.isSmart)}
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    pivotResolveRef.current?.(opt.isSmart, pivotPrompt.stationId);
+                  }}
                   className="group text-left p-3.5 rounded-2xl bg-slate-900/95 border border-cyan-400/35 hover:border-[#00F0FF] hover:bg-sky-950/70 text-xs font-semibold text-white cursor-pointer transition-all flex flex-col gap-2"
                 >
                   <div className="flex items-center justify-between">
