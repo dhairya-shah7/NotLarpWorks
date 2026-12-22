@@ -414,6 +414,9 @@ export default function AiProofWorld3D() {
   const [evolvedCount, setEvolvedCount] = useState(0);
   const [wingmanChancePct, setWingmanChancePct] = useState(0);
   const [boostFuel, setBoostFuel] = useState(100);
+  const [combo, setCombo] = useState(1);
+  const [bestScore, setBestScore] = useState(0);
+  const [floatingCallout, setFloatingCallout] = useState<string | null>(null);
   const [alertBanner, setAlertBanner] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
 
@@ -456,7 +459,19 @@ export default function AiProofWorld3D() {
 
   useEffect(() => {
     fetchBoard();
+    try {
+      const saved = Number(localStorage.getItem("aiproof_best") || "0");
+      if (saved > 0) setBestScore(saved);
+    } catch {
+      // ignore
+    }
   }, [fetchBoard]);
+
+  useEffect(() => {
+    if (!floatingCallout) return;
+    const t = setTimeout(() => setFloatingCallout(null), 1400);
+    return () => clearTimeout(t);
+  }, [floatingCallout]);
 
   useEffect(() => {
     if (!alertBanner) return;
@@ -606,11 +621,19 @@ export default function AiProofWorld3D() {
     scene.add(skyBeam);
     let skyBeamTimer = 0;
 
-    // 4. Orange Player Light-Cycle + Thick 3D Glowing Orange Ribbon Wall!
+    // 4. Orange Player Light-Cycle + Thick 3D Glowing Orange Ribbon Wall + 3D Guide Chevron!
     const playerBike = createTronLightCycle(0xff6b00);
     playerBike.group.position.set(0, 0, 28);
     scene.add(playerBike.group);
     const playerTrail = createRibbonTrail(scene, 0xff6b00, 32, 0, 28);
+
+    // Floating 3D Directional Guide Chevron (points to nearest Core or Tower!)
+    const guideArrow = new THREE.Mesh(
+      new THREE.ConeGeometry(0.42, 1.1, 4),
+      new THREE.MeshBasicMaterial({ color: 0x00f0ff })
+    );
+    guideArrow.rotation.x = Math.PI / 2;
+    scene.add(guideArrow);
 
     const copilots: THREE.Group[] = [];
     const hunterBikes: HunterBike[] = [];
@@ -679,6 +702,7 @@ export default function AiProofWorld3D() {
     const bike = { x: 0, y: 0, z: 28, vy: 0, angle: Math.PI, speed: 0, boost: 100 };
     const keys = new Set<string>();
     let curScore = 0;
+    let curCombo = 1;
     let curIntegrity = 100;
     let curCores = 1;
     let curEvolved = 0;
@@ -689,6 +713,7 @@ export default function AiProofWorld3D() {
     let hunterIdSeq = 1;
     let pivotCooldown = 0;
     let pivotOpen = false;
+    let airAwarded = false;
 
     // Slow-Mo Standoff runtime
     let standoffActive: { hunterId: number; progress: number } | null = null;
@@ -706,6 +731,15 @@ export default function AiProofWorld3D() {
       const finalScore = Math.round(
         curScore + curEvolved * 250 + curCopilots * 150 + (wonAllSix ? 800 : 0)
       );
+      try {
+        const prev = Number(localStorage.getItem("aiproof_best") || "0");
+        if (finalScore > prev) {
+          localStorage.setItem("aiproof_best", String(finalScore));
+          setBestScore(finalScore);
+        }
+      } catch {
+        // ignore
+      }
       setRunEnded({
         survived,
         wonAllSix,
@@ -752,15 +786,22 @@ export default function AiProofWorld3D() {
 
       if (shotSuccess) {
         destroyHunter(idx, 0x00f0ff);
-        curScore += 320;
+        const pts = 300 * curCombo;
+        curScore += pts;
+        curCombo = Math.min(5, curCombo + 1);
         setScore(curScore);
-        setAlertBanner("PERFECT SHOT! Pink Hunter Shattered in Slow-Mo (+320)!");
+        setCombo(curCombo);
+        setFloatingCallout(`+${pts} • x${curCombo} STANDOFF SHATTER!`);
+        setAlertBanner(`PERFECT SHOT! Pink Hunter Shattered (+${pts})!`);
         sfx.playDeflectSuccess();
       } else {
         curIntegrity = clamp(curIntegrity - 25, 0, 100);
+        curCombo = 1;
+        setCombo(1);
         bike.speed *= -0.5;
         destroyHunter(idx, 0xff2a85);
         setIntegrity(curIntegrity);
+        setFloatingCallout("COMBO RESET • -25%");
         setAlertBanner("Missed Standoff Shot! Pink Hunter Hit -25%!");
         sfx.playDeflectFail();
         if (curIntegrity <= 0) finishGame(false, false);
@@ -820,7 +861,11 @@ export default function AiProofWorld3D() {
         curCores = Math.max(0, curCores - 1);
         target.status = "evolved";
         curEvolved += 1;
-        curScore += 450;
+        const pts = 450 * curCombo;
+        curScore += pts;
+        curCombo = Math.min(5, curCombo + 1);
+        setCombo(curCombo);
+        setFloatingCallout(`+${pts} • x${curCombo} SKILL EVOLVED!`);
         sfx.playDeflectSuccess();
 
         target.neonMat.color.setHex(0x00f0ff);
@@ -988,6 +1033,13 @@ export default function AiProofWorld3D() {
       for (const r of ramps) {
         if (Math.abs(bike.x - r.x) < 3.0 && Math.abs(bike.z - r.z) < 3.8 && bike.y <= 0.1 && Math.abs(bike.speed) > 8) {
           bike.vy = Math.min(13.5, Math.abs(bike.speed) * 0.5);
+          if (!airAwarded) {
+            airAwarded = true;
+            const pts = 150 * curCombo;
+            curScore += pts;
+            setScore(curScore);
+            setFloatingCallout(`+${pts} AIR TIME!`);
+          }
           sfx.playChaiGrab();
         }
       }
@@ -997,7 +1049,51 @@ export default function AiProofWorld3D() {
         if (bike.y <= 0) {
           bike.y = 0;
           bike.vy = 0;
+          airAwarded = false;
         }
+      }
+
+      // Point 3D Guide Chevron toward nearest Target Tower (if holding core) or nearest Green Core!
+      let gx = 0;
+      let gz = 0;
+      let foundGuide = false;
+      if (curCores > 0) {
+        let bestD = Infinity;
+        for (const s of stations) {
+          if (s.status === "evolved") continue;
+          const d = Math.hypot(s.x - bike.x, s.z - bike.z);
+          if (d < bestD) {
+            bestD = d;
+            gx = s.x;
+            gz = s.z;
+            foundGuide = true;
+          }
+        }
+      } else {
+        let bestD = Infinity;
+        for (const c of cores) {
+          if (!c.active) continue;
+          const d = Math.hypot(c.x - bike.x, c.z - bike.z);
+          if (d < bestD) {
+            bestD = d;
+            gx = c.x;
+            gz = c.z;
+            foundGuide = true;
+          }
+        }
+      }
+      guideArrow.visible = foundGuide && !ended;
+      if (foundGuide) {
+        const ang = Math.atan2(gx - bike.x, gz - bike.z);
+        guideArrow.position.set(
+          bike.x + Math.sin(ang) * 3.2,
+          1.35 + Math.sin(now * 0.006) * 0.15,
+          bike.z + Math.cos(ang) * 3.2
+        );
+        guideArrow.rotation.set(Math.PI / 2, 0, -ang);
+        (guideArrow.material as THREE.MeshBasicMaterial).color.setHex(
+          curCores > 0 ? 0xffaa00 : 0x10b981
+        );
       }
 
       playerBike.group.position.set(bike.x, bike.y, bike.z);
@@ -1238,6 +1334,7 @@ export default function AiProofWorld3D() {
     setBlueprint(null);
     setPosted(false);
     setScore(0);
+    setCombo(1);
     setIntegrity(100);
     setTimeLeft(90);
     setCoresHeld(1);
@@ -1318,6 +1415,10 @@ export default function AiProofWorld3D() {
         <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
           <Trophy className="w-3.5 h-3.5 text-[#FFAA00]" />
           <span>{score}</span>
+          <span className="text-[#00F0FF]">x{combo}</span>
+          {bestScore > 0 && (
+            <span className="text-[10px] text-slate-400">Best {bestScore}</span>
+          )}
         </div>
         <button
           onClick={() => {
@@ -1335,6 +1436,13 @@ export default function AiProofWorld3D() {
       {alertBanner && !standoff && (
         <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 max-w-lg px-4 py-2.5 rounded-2xl bg-[#030712]/92 border border-pink-500/60 text-[#F8FAFC] text-xs font-semibold shadow-xl text-center">
           {alertBanner}
+        </div>
+      )}
+
+      {/* Juicy Combo / Score Callout */}
+      {floatingCallout && !standoff && (
+        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 rounded-full bg-[#FF6B00] text-white text-xs font-black tracking-wider shadow-lg animate-bounce">
+          {floatingCallout}
         </div>
       )}
 
