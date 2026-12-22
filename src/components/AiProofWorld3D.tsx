@@ -1397,73 +1397,76 @@ export default function AiProofWorld3D() {
     <div className="relative w-screen h-screen overflow-hidden select-none bg-[#030712]">
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
-      {/* Top-Left Brand + Role Selector */}
-      <div className="absolute top-4 left-4 z-20 flex items-center gap-2 flex-wrap">
-        <div className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[#030712]/90 text-[#F8FAFC] border border-cyan-500/40 backdrop-blur-sm shadow-md">
-          <ShieldCheck className="w-4 h-4 text-[#00F0FF]" />
-          <span className="text-xs font-bold">AI-PROOF • {role}</span>
+      {/* Unified Non-Overlapping Top HUD Bar */}
+      <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        {/* Left: Brand + Role Selector */}
+        <div className="flex items-center gap-1.5 flex-wrap pointer-events-auto">
+          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#030712]/90 text-[#F8FAFC] border border-cyan-500/40 backdrop-blur-sm shadow-md">
+            <ShieldCheck className="w-3.5 h-3.5 text-[#00F0FF]" />
+            <span className="text-[11px] font-bold">AI-PROOF • {role}</span>
+          </div>
+
+          <button
+            onClick={() => setShowRoleModal(true)}
+            style={{ backgroundColor: "#FF6B00", color: "#FFFFFF" }}
+            className="px-3 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 shadow-md cursor-pointer hover:opacity-90"
+          >
+            <Briefcase className="w-3.5 h-3.5" />
+            <span>Switch Role</span>
+          </button>
         </div>
 
-        <button
-          onClick={() => setShowRoleModal(true)}
-          style={{ backgroundColor: "#FF6B00", color: "#FFFFFF" }}
-          className="px-3.5 py-2 rounded-2xl text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer hover:opacity-90"
-        >
-          <Briefcase className="w-3.5 h-3.5" />
-          <span>Switch Role / Job</span>
-        </button>
-      </div>
-
-      {/* Top-Right Stats */}
-      <div className="absolute top-4 right-4 z-20 flex items-center gap-2 flex-wrap">
-        <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
-          <Heart className="w-3.5 h-3.5 text-[#FF2A85]" />
-          <span>{integrity}%</span>
+        {/* Right: Compact Stats */}
+        <div className="flex items-center gap-1.5 flex-wrap pointer-events-auto">
+          <div className="px-2.5 py-1.5 rounded-xl bg-[#030712]/90 border border-cyan-500/30 text-[11px] font-bold text-[#F8FAFC] flex items-center gap-1 shadow-sm">
+            <Heart className="w-3.5 h-3.5 text-[#FF2A85]" />
+            <span>{integrity}%</span>
+          </div>
+          <div className="px-2.5 py-1.5 rounded-xl bg-[#030712]/90 border border-cyan-500/30 text-[11px] font-bold text-[#F8FAFC] flex items-center gap-1 shadow-sm">
+            <Timer className="w-3.5 h-3.5 text-[#FFAA00]" />
+            <span>W{wave} • {elapsedSec}s</span>
+          </div>
+          <div className="px-2.5 py-1.5 rounded-xl bg-[#030712]/90 border border-cyan-500/30 text-[11px] font-bold text-[#F8FAFC] flex items-center gap-1 shadow-sm">
+            <Sparkles className="w-3.5 h-3.5 text-[#10B981]" />
+            <span>Cores {coresHeld}</span>
+          </div>
+          <div className="px-2.5 py-1.5 rounded-xl bg-[#030712]/90 border border-cyan-500/30 text-[11px] font-bold text-[#F8FAFC] flex items-center gap-1 shadow-sm">
+            <Cpu className="w-3.5 h-3.5 text-[#00F0FF]" />
+            <span>Save {wingmanChancePct}%</span>
+          </div>
+          <div className="px-2.5 py-1.5 rounded-xl bg-[#030712]/90 border border-cyan-500/30 text-[11px] font-bold text-[#F8FAFC] flex items-center gap-1 shadow-sm">
+            <Flame className="w-3.5 h-3.5 text-[#00F0FF]" />
+            <span>{evolvedCount}/6</span>
+          </div>
+          <div className="px-2.5 py-1.5 rounded-xl bg-[#030712]/90 border border-cyan-500/30 text-[11px] font-bold text-[#F8FAFC] flex items-center gap-1 shadow-sm">
+            <Zap className="w-3.5 h-3.5 text-[#FF6B00]" />
+            <span>{boostFuel}%</span>
+          </div>
+          <div className="px-2.5 py-1.5 rounded-xl bg-[#030712]/90 border border-cyan-500/30 text-[11px] font-bold text-[#F8FAFC] flex items-center gap-1 shadow-sm">
+            <Trophy className="w-3.5 h-3.5 text-[#FFAA00]" />
+            <span>{score}</span>
+            <span className="text-[#00F0FF]">x{combo}</span>
+            {bestScore > 0 && (
+              <span className="text-[10px] text-slate-400">({bestScore})</span>
+            )}
+          </div>
+          <button
+            onClick={() => finishNowRef.current?.()}
+            className="px-2.5 py-1.5 rounded-xl bg-[#00F0FF]/15 hover:bg-[#00F0FF]/30 border border-[#00F0FF]/50 text-[11px] font-bold text-[#00F0FF] cursor-pointer"
+          >
+            Blueprint
+          </button>
+          <button
+            onClick={() => {
+              const next = !muted;
+              sfx.muted = next;
+              setMuted(next);
+            }}
+            className="p-1.5 rounded-xl bg-[#030712]/90 border border-cyan-500/30 text-[#F8FAFC] shadow-sm cursor-pointer"
+          >
+            {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+          </button>
         </div>
-        <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
-          <Timer className="w-3.5 h-3.5 text-[#FFAA00]" />
-          <span>W{wave} • {elapsedSec}s</span>
-        </div>
-        <button
-          onClick={() => finishNowRef.current?.()}
-          className="px-3 py-2 rounded-2xl bg-[#00F0FF]/15 hover:bg-[#00F0FF]/30 border border-[#00F0FF]/50 text-[11px] font-bold text-[#00F0FF] cursor-pointer"
-        >
-          Finish &amp; Blueprint
-        </button>
-        <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
-          <Sparkles className="w-3.5 h-3.5 text-[#10B981]" />
-          <span>Cores: {coresHeld}</span>
-        </div>
-        <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
-          <Cpu className="w-3.5 h-3.5 text-[#00F0FF]" />
-          <span>Wingman Save: {wingmanChancePct}%</span>
-        </div>
-        <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
-          <Flame className="w-3.5 h-3.5 text-[#00F0FF]" />
-          <span>{evolvedCount}/6</span>
-        </div>
-        <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
-          <Zap className="w-3.5 h-3.5 text-[#FF6B00]" />
-          <span>{boostFuel}%</span>
-        </div>
-        <div className="px-3 py-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
-          <Trophy className="w-3.5 h-3.5 text-[#FFAA00]" />
-          <span>{score}</span>
-          <span className="text-[#00F0FF]">x{combo}</span>
-          {bestScore > 0 && (
-            <span className="text-[10px] text-slate-400">Best {bestScore}</span>
-          )}
-        </div>
-        <button
-          onClick={() => {
-            const next = !muted;
-            sfx.muted = next;
-            setMuted(next);
-          }}
-          className="p-2 rounded-2xl bg-[#030712]/90 border border-cyan-500/30 text-[#F8FAFC] shadow-sm cursor-pointer"
-        >
-          {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-        </button>
       </div>
 
       {/* Live Alert Banner */}

@@ -15,7 +15,12 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "AI-PROOF — Survive the Automation Wave | notlarp.works",
   description:
-    "Turn any job or major into a 3D campus survival game: dodge Rogue Automation Drones, collect Human-Edge Cores, and recruit AI Co-Pilot Wingmen.",
+    "Turn any job or major into a 3D Tron survival game: dodge Pink Hunter Bikes, collect Human-Edge Cores, and evolve skills with your AI Wingman.",
+  icons: {
+    icon: "/logo.jpg",
+    shortcut: "/logo.jpg",
+    apple: "/logo.jpg",
+  },
 };
 
 export default function RootLayout({
