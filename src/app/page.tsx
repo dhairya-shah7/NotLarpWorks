@@ -1,7 +1,7 @@
 "use client";
 
-import World3D from "@/components/World3D";
+import CityWorld3D from "@/components/CityWorld3D";
 
 export default function HomePage() {
-  return <World3D />;
+  return <CityWorld3D />;
 }

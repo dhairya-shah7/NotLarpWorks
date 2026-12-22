@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "UNSAID — Resist FOMO & Speak Your Mind | notlarp.works",
+  title: "NotLarp.works — 3D Forensic City",
   description:
-    "An interactive AI-directed browser game about resisting FOMO, breaking through self-censorship, and sharing anonymous truths at the multiplayer Open Mic.",
+    "Drive a 3D Audit Rover through a sunlit tech city, scan GitHub repos & live URLs in real time, and expose vaporware.",
 };
 
 export default function RootLayout({
@@ -28,7 +28,7 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full bg-[#FAF6F0] text-[#1E1B18] flex flex-col">
+      <body className="min-h-full bg-[#F6D5AE] text-[#1E1B18] flex flex-col">
         {children}
       </body>
     </html>
