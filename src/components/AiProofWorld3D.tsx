@@ -389,6 +389,7 @@ const STATION_COORDS = [
 
 export default function AiProofWorld3D() {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const radarCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [role, setRole] = useState("CS Student");
   const [customRoleInput, setCustomRoleInput] = useState("");
@@ -396,14 +397,14 @@ export default function AiProofWorld3D() {
   const [runId, setRunId] = useState(1);
 
   const [waveBrief, setWaveBrief] = useState(
-    "Collect Green Cores → Evolve Towers → Wingmen give 50% intercept chance vs Fast AI Hunters!"
+    "Collect Green Cores → Rescue & Evolve Towers → Scale Wingman Save Chance (10% → 50%)!"
   );
   const [score, setScore] = useState(0);
   const [integrity, setIntegrity] = useState(100);
   const [timeLeft, setTimeLeft] = useState(90);
   const [coresHeld, setCoresHeld] = useState(1);
   const [evolvedCount, setEvolvedCount] = useState(0);
-  const [copilotsCount, setCopilotsCount] = useState(0);
+  const [wingmanChancePct, setWingmanChancePct] = useState(0);
   const [boostFuel, setBoostFuel] = useState(100);
   const [alertBanner, setAlertBanner] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
@@ -740,13 +741,23 @@ export default function AiProofWorld3D() {
           : stations[0];
       if (!target) return;
 
+      // Corrupt/Automate vulnerable tower visually!
+      if (target.status === "vulnerable") {
+        target.status = "automated";
+        target.windowMat.color.setHex(0xef4444);
+        target.windowMat.emissive.setHex(0x991b1b);
+        (target.beaconMesh.material as THREE.MeshStandardMaterial).color.setHex(0xef4444);
+        (target.beaconMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0xdc2626);
+        (target.padMesh.material as THREE.MeshStandardMaterial).color.setHex(0xef4444);
+      }
+
       skyBeam.position.set(target.x, 26, target.z);
       skyBeam.visible = true;
       skyBeamTimer = 1.4;
       sfx.playAlert();
-      setAlertBanner(`AI Hunter Launched from "${target.def.taskName}"!`);
+      setAlertBanner(`AUTOMATED! "${target.def.taskName}" struck — AI Hunter launched!`);
 
-      // Spawn FAST Hunter Agent (15..20 speed!)
+      // Spawn FAST Hunter Agent (15.5..20 speed)
       const droneMesh = createHunterAgentMesh(false);
       droneMesh.position.set(target.x, 1.6, target.z + (target.z < 0 ? 5.5 : -5.5));
       scene.add(droneMesh);
@@ -911,7 +922,7 @@ export default function AiProofWorld3D() {
         }
       }
 
-      // Station Evolution
+      // Station Evolution (Single Wingman + 10%->50% scaling save chance)
       for (const s of stations) {
         const padZ = s.z + (s.z < 0 ? 7.4 : -7.4);
         if (
@@ -933,22 +944,26 @@ export default function AiProofWorld3D() {
 
           spawnShockwave(s.x, s.z, 0x10b981);
 
-          const wingman = createHunterAgentMesh(true);
-          scene.add(wingman);
-          copilots.push(wingman);
-          curCopilots = copilots.length;
+          // Recruit 1 Wingman only (on first evolution)
+          if (copilots.length === 0) {
+            const wingman = createHunterAgentMesh(true);
+            scene.add(wingman);
+            copilots.push(wingman);
+            curCopilots = 1;
+          }
 
+          const pct = Math.round(Math.min(0.5, 0.1 + (curScore / 2500) * 0.4) * 100);
           setCoresHeld(curCores);
           setEvolvedCount(curEvolved);
-          setCopilotsCount(curCopilots);
+          setWingmanChancePct(pct);
           setScore(curScore);
           setAlertBanner(
-            `Evolved "${s.def.taskName}"! +1 Wingman (50% Intercept Chance)`
+            `Evolved "${s.def.taskName}" → ${s.def.humanUpgrade}! Wingman Save: ${pct}%`
           );
         }
       }
 
-      // FAST Attacking AI Hunter Agents + 50% Wingman Save Mechanic!
+      // FAST Attacking AI Hunter Agents + Dynamic 10%-50% Wingman Save!
       for (let i = rogueAgents.length - 1; i >= 0; i--) {
         const d = rogueAgents[i];
         d.phase += dt * 5;
@@ -963,19 +978,22 @@ export default function AiProofWorld3D() {
         d.mesh.rotation.y = Math.atan2(dx, dz);
 
         if (dist < 2.6 && d.hitCooldown <= 0 && !ended) {
-          // Wingman 50% Save Chance!
-          const wingmanAttempt = curCopilots > 0 && Math.random() < 0.5;
-          if (wingmanAttempt) {
+          const saveProb =
+            curCopilots > 0 ? Math.min(0.5, 0.1 + (curScore / 2500) * 0.4) : 0;
+          const pctLabel = Math.round(saveProb * 100);
+          const wingmanSaved = curCopilots > 0 && Math.random() < saveProb;
+
+          if (wingmanSaved) {
             scene.remove(d.mesh);
             rogueAgents.splice(i, 1);
             spawnShatter(d.x, d.z, 0x10b981);
             spawnShockwave(d.x, d.z, 0x38bdf8);
             curScore += 200;
             setScore(curScore);
-            setAlertBanner("Wingman Intercepted! (50% Save Triggered +200)");
+            setWingmanChancePct(Math.round(Math.min(0.5, 0.1 + (curScore / 2500) * 0.4) * 100));
+            setAlertBanner(`Wingman Intercepted! (${pctLabel}% Save Triggered +200)`);
             sfx.playDeflectSuccess();
           } else {
-            // Hunter Breaks Through!
             d.hitCooldown = 1.8;
             curIntegrity = clamp(curIntegrity - 25, 0, 100);
             car.speed *= -0.55;
@@ -985,7 +1003,7 @@ export default function AiProofWorld3D() {
             setIntegrity(curIntegrity);
             setAlertBanner(
               curCopilots > 0
-                ? "Wingman Missed (50% Roll)! Hunter Hit -25% Integrity!"
+                ? `Wingman Missed (${pctLabel}% Roll)! Hunter Hit -25% Integrity!`
                 : "AI Hunter Hit! -25% Integrity!"
             );
             sfx.playDeflectFail();
@@ -1033,6 +1051,68 @@ export default function AiProofWorld3D() {
         uiAcc = 0;
         setTimeLeft(Math.ceil(countdown));
         setBoostFuel(Math.round(car.boost));
+        if (curCopilots > 0) {
+          setWingmanChancePct(
+            Math.round(Math.min(0.5, 0.1 + (curScore / 2500) * 0.4) * 100)
+          );
+        }
+
+        // Draw Live Tron Mini-Radar
+        const rc = radarCanvasRef.current;
+        if (rc) {
+          const rctx = rc.getContext("2d");
+          if (rctx) {
+            const S = 136;
+            const toMap = (v: number) => ((v + 110) / 220) * S;
+            rctx.clearRect(0, 0, S, S);
+            rctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+            rctx.fillRect(0, 0, S, S);
+
+            // Grid crosshairs
+            rctx.strokeStyle = "rgba(56, 189, 248, 0.18)";
+            rctx.lineWidth = 1;
+            rctx.beginPath();
+            rctx.moveTo(S / 2, 0);
+            rctx.lineTo(S / 2, S);
+            rctx.moveTo(0, S / 2);
+            rctx.lineTo(S, S / 2);
+            rctx.stroke();
+
+            // Cores (emerald dots)
+            for (const c of cores) {
+              if (!c.active) continue;
+              rctx.fillStyle = "#10B981";
+              rctx.beginPath();
+              rctx.arc(toMap(c.x), toMap(c.z), 2.5, 0, Math.PI * 2);
+              rctx.fill();
+            }
+
+            // Stations (squares)
+            for (const s of stations) {
+              rctx.fillStyle =
+                s.status === "evolved"
+                  ? "#22C55E"
+                  : s.status === "automated"
+                  ? "#EF4444"
+                  : "#F59E0B";
+              rctx.fillRect(toMap(s.x) - 3.5, toMap(s.z) - 3.5, 7, 7);
+            }
+
+            // Fast AI Hunters (pulsing red)
+            rctx.fillStyle = "#F87171";
+            for (const d of rogueAgents) {
+              rctx.beginPath();
+              rctx.arc(toMap(d.x), toMap(d.z), 3, 0, Math.PI * 2);
+              rctx.fill();
+            }
+
+            // Player Rover (bright cyan)
+            rctx.fillStyle = "#38BDF8";
+            rctx.beginPath();
+            rctx.arc(toMap(car.x), toMap(car.z), 4, 0, Math.PI * 2);
+            rctx.fill();
+          }
+        }
       }
 
       renderer.render(scene, camera);
@@ -1061,7 +1141,7 @@ export default function AiProofWorld3D() {
     setTimeLeft(90);
     setCoresHeld(1);
     setEvolvedCount(0);
-    setCopilotsCount(0);
+    setWingmanChancePct(0);
     setShowRoleModal(false);
     setRunId((r) => r + 1);
   };
@@ -1123,7 +1203,7 @@ export default function AiProofWorld3D() {
         </div>
         <div className="px-3 py-2 rounded-2xl bg-[#090D14]/90 border border-slate-700/70 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
           <Cpu className="w-3.5 h-3.5 text-[#38BDF8]" />
-          <span>Wingmen: {copilotsCount}</span>
+          <span>Wingman Save: {wingmanChancePct}%</span>
         </div>
         <div className="px-3 py-2 rounded-2xl bg-[#090D14]/90 border border-slate-700/70 text-xs font-bold text-[#F8FAFC] flex items-center gap-1.5 shadow-sm">
           <Flame className="w-3.5 h-3.5 text-[#4ADE80]" />
@@ -1157,13 +1237,21 @@ export default function AiProofWorld3D() {
       )}
 
       {/* Brief & Controls Footer */}
-      <div className="absolute bottom-4 left-16 z-20 flex flex-wrap items-center gap-2">
+      <div className="absolute bottom-4 left-16 z-20 flex flex-wrap items-center gap-2 max-w-[70vw]">
         <div className="px-3.5 py-2 rounded-2xl bg-[#090D14]/88 border border-slate-700/70 text-[#F8FAFC] text-xs font-medium backdrop-blur-sm">
           <strong>WASD / Arrows</strong> Drive • <strong>Shift</strong> Boost •
-          Hit Ramps &amp; Evolve Towers (50% Wingman Save!)
+          Grab Green Cores → Evolve Towers (Wingman: 10%→50%)
         </div>
         <div className="hidden md:block px-3.5 py-2 rounded-2xl bg-[#090D14]/88 border border-slate-700/70 text-slate-300 text-xs font-medium">
           {waveBrief}
+        </div>
+      </div>
+
+      {/* Live Tron Mini-Radar */}
+      <div className="absolute bottom-4 right-4 z-20 rounded-2xl overflow-hidden border-2 border-[#38BDF8]/60 shadow-xl bg-[#0F172A]">
+        <canvas ref={radarCanvasRef} width={136} height={136} className="block" />
+        <div className="text-[9px] font-mono text-center text-sky-300 bg-[#090D14] py-0.5 tracking-wider">
+          RADAR • 220m
         </div>
       </div>
 

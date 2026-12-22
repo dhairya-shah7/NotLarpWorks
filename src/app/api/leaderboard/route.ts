@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { GameModeSchema } from "@/lib/game-types";
 import { getDailyDateKey } from "@/lib/seeded-rng";
 import { getSupabaseClient } from "@/lib/supabase";
+
+const GameModeSchema = z.enum(["daily", "endless", "chaos", "custom"]);
 
 const SubmitScoreSchema = z.object({
   nickname: z
