@@ -88,14 +88,14 @@ function createMetropolisRoadTexture(): THREE.CanvasTexture {
   c.height = 1024;
   const ctx = c.getContext("2d")!;
 
-  // Dark urban concrete / slate blocks
-  ctx.fillStyle = "#1E2530";
+  // Clean Light-Cyber Ice/Silver Grid Floor (Mirror's Edge + Tron)
+  ctx.fillStyle = "#E8F1F8";
   ctx.fillRect(0, 0, 1024, 1024);
 
-  // Subtle concrete tile grid
-  ctx.strokeStyle = "rgba(255,255,255,0.04)";
+  // Crisp cyan Tron circuit grid lines
+  ctx.strokeStyle = "rgba(14, 165, 233, 0.22)";
   ctx.lineWidth = 2;
-  for (let i = 0; i <= 1024; i += 64) {
+  for (let i = 0; i <= 1024; i += 32) {
     ctx.beginPath();
     ctx.moveTo(i, 0);
     ctx.lineTo(i, 1024);
@@ -104,8 +104,8 @@ function createMetropolisRoadTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // Dark asphalt multi-lane avenues
-  ctx.fillStyle = "#0F131A";
+  // Sleek slate-silver avenues with glowing cyan curbs
+  ctx.fillStyle = "#CBD5E1";
   ctx.fillRect(452, 0, 120, 1024);
   ctx.fillRect(0, 452, 1024, 120);
   ctx.fillRect(220, 80, 76, 864);
@@ -113,17 +113,16 @@ function createMetropolisRoadTexture(): THREE.CanvasTexture {
   ctx.fillRect(80, 220, 864, 76);
   ctx.fillRect(80, 728, 864, 76);
 
-  // Crisp road lane markings
-  ctx.fillStyle = "#CBD5E1";
+  // Glowing cyan Tron lane dividers
+  ctx.fillStyle = "#0284C7";
   for (let i = 18; i < 1024; i += 48) {
     if (i > 445 && i < 579) continue;
-    ctx.fillRect(509, i, 5, 22);
-    ctx.fillRect(i, 509, 22, 5);
+    ctx.fillRect(509, i, 5, 24);
+    ctx.fillRect(i, 509, 24, 5);
   }
 
-  // Amber edge lines on outer ring
-  ctx.strokeStyle = "#F59E0B";
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = "#0EA5E9";
+  ctx.lineWidth = 6;
   ctx.strokeRect(80, 80, 864, 864);
 
   const tex = new THREE.CanvasTexture(c);
@@ -166,26 +165,33 @@ function buildSkyscraperStation(
   const group = new THREE.Group();
   group.position.set(x, 0, z);
 
-  // Steel & concrete podium
+  // Clean white-titanium podium
   const base = new THREE.Mesh(
     new THREE.BoxGeometry(9.2, 1.0, 9.2),
-    new THREE.MeshStandardMaterial({ color: 0x262f3d, roughness: 0.7, metalness: 0.3 })
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.25 })
   );
   base.position.y = 0.5;
   base.receiveShadow = true;
   base.castShadow = true;
   group.add(base);
 
-  // Tall realistic glass-and-steel tower
+  // Sleek Light-Cyber Glass Tower with Tron Edge Wireframe
   const height = 13 + (Math.abs(x + z) % 3) * 3.5;
+  const towerGeo = new THREE.BoxGeometry(6.8, height, 6.8);
   const body = new THREE.Mesh(
-    new THREE.BoxGeometry(6.8, height, 6.8),
-    new THREE.MeshStandardMaterial({ color: 0x1a222e, roughness: 0.35, metalness: 0.55 })
+    towerGeo,
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.2 })
   );
   body.position.y = height / 2 + 1.0;
   body.castShadow = true;
   body.receiveShadow = true;
-  group.add(body);
+
+  const edges = new THREE.LineSegments(
+    new THREE.EdgesGeometry(towerGeo),
+    new THREE.LineBasicMaterial({ color: 0x0284c7 })
+  );
+  edges.position.copy(body.position);
+  group.add(body, edges);
 
   // Glass curtain-wall window strips
   const windowMat = new THREE.MeshStandardMaterial({
@@ -441,10 +447,10 @@ export default function AiProofWorld3D() {
     let disposed = false;
     let rafId = 0;
 
-    // 1. Sleek Dusk Metropolis Scene
+    // 1. Light Cyber-Tron Scene
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0f172a);
-    scene.fog = new THREE.Fog(0x0f172a, 70, 195);
+    scene.background = new THREE.Color(0xdbeafe);
+    scene.fog = new THREE.Fog(0xdbeafe, 75, 200);
 
     const camera = new THREE.PerspectiveCamera(
       50,
@@ -459,18 +465,18 @@ export default function AiProofWorld3D() {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.0;
+    renderer.toneMappingExposure = 0.92;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.35;
+    scene.environmentIntensity = 0.38;
 
-    const hemi = new THREE.HemisphereLight(0x94a3b8, 0x0f172a, 0.7);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x93c5fd, 0.72);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xe2e8f0, 1.5);
+    const sun = new THREE.DirectionalLight(0xffffff, 1.1);
     sun.position.set(48, 72, 40);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -494,18 +500,19 @@ export default function AiProofWorld3D() {
     ground.receiveShadow = true;
     scene.add(ground);
 
-    // Realistic Skyline Perimeter Towers (28 tall towers!)
-    const bgMat = new THREE.MeshStandardMaterial({ color: 0x161f2e, roughness: 0.5, metalness: 0.45 });
+    // Light-Cyber Skyline Perimeter Towers with Tron Edge Outlines
+    const bgMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.2 });
+    const bgEdgeMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 });
     for (let i = 0; i < 28; i++) {
       const ang = (i / 28) * Math.PI * 2;
       const dist = 108 + (i % 3) * 14;
       const h = 18 + (i % 6) * 6;
-      const tower = new THREE.Mesh(
-        new THREE.BoxGeometry(10 + (i % 3) * 3, h, 10 + (i % 2) * 3),
-        bgMat
-      );
+      const tGeo = new THREE.BoxGeometry(10 + (i % 3) * 3, h, 10 + (i % 2) * 3);
+      const tower = new THREE.Mesh(tGeo, bgMat);
       tower.position.set(Math.cos(ang) * dist, h / 2, Math.sin(ang) * dist);
-      scene.add(tower);
+      const tEdge = new THREE.LineSegments(new THREE.EdgesGeometry(tGeo), bgEdgeMat);
+      tEdge.position.copy(tower.position);
+      scene.add(tower, tEdge);
     }
 
     // 6 Steel Jump Ramps across the avenues
@@ -598,6 +605,19 @@ export default function AiProofWorld3D() {
     const rover = createInterceptorRover();
     rover.group.position.set(0, 0, 28);
     scene.add(rover.group);
+
+    // Tron Light-Cycle Ribbon Trail behind Rover
+    const TRAIL_LEN = 36;
+    const trailPts: THREE.Vector3[] = Array.from(
+      { length: TRAIL_LEN },
+      () => new THREE.Vector3(0, 0.35, 28)
+    );
+    const trailGeo = new THREE.BufferGeometry().setFromPoints(trailPts);
+    const trailLine = new THREE.Line(
+      trailGeo,
+      new THREE.LineBasicMaterial({ color: 0x0ea5e9, linewidth: 2 })
+    );
+    scene.add(trailLine);
 
     const copilots: THREE.Group[] = [];
     const rogueAgents: RogueAgent[] = [];
@@ -849,6 +869,11 @@ export default function AiProofWorld3D() {
       rover.radar.rotation.y += dt * 4;
       for (const w of rover.wheels) w.rotation.x += car.speed * dt * 1.8;
 
+      // Update Tron Light-Cycle Trail
+      trailPts.pop();
+      trailPts.unshift(new THREE.Vector3(car.x, car.y + 0.35, car.z));
+      trailGeo.setFromPoints(trailPts);
+
       // Orbiting Co-Pilot Wingmen
       copilots.forEach((cp, idx) => {
         const ang = now * 0.0032 + (idx / copilots.length) * Math.PI * 2;
@@ -1063,7 +1088,7 @@ export default function AiProofWorld3D() {
   };
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden select-none bg-[#0F172A]">
+    <div className="relative w-screen h-screen overflow-hidden select-none bg-[#DBEAFE]">
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
       {/* Top-Left Brand + Role Selector */}
